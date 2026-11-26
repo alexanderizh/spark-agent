@@ -8,7 +8,7 @@ import {
   ProviderProfileRepository,
   ToolPackageStorageRepository,
 } from '@spark/storage'
-import { buildAnthropicAuthHeaders, fetchJson } from '@spark/shared'
+import { buildAnthropicAuthHeaders, fetchJson, resolveOpenAiEndpointUrl } from '@spark/shared'
 import { resolveProviderApiKey } from '../provider-credential-resolver.js'
 import type {
   ToolHostCapabilityContext,
@@ -891,7 +891,9 @@ async function invokeModel(
   const openAiResponseFormat = buildOpenAiResponseFormat(request.responseFormat)
   const endpoint = anthropic
     ? anthropicMessagesEndpoint(config.apiEndpoint, config.apiEndpointFullUrl)
-    : openAiChatEndpoint(config.apiEndpoint, config.apiEndpointFullUrl)
+    : resolveOpenAiEndpointUrl('chat/completions', config.apiEndpoint, {
+        ...(config.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+      })
   const response = await fetchJson<{
     content?: Array<{ type?: string; text?: string }>
     choices?: Array<{ message?: { content?: string } }>
@@ -980,16 +982,6 @@ function publicModelSelection(selection: { provider: ProviderRow; model: string 
 
 function uniqueStrings(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))]
-}
-
-function openAiChatEndpoint(apiEndpoint?: string, fullUrl?: boolean): string {
-  const base = (apiEndpoint?.trim() || 'https://api.openai.com/v1').replace(/\/+$/, '')
-  // 渠道声明「完整 URL」：所填地址即最终请求地址，不做任何拼裁。
-  if (fullUrl === true) return base
-  if (base.endsWith('/chat/completions')) return base
-  if (base.endsWith('/responses')) return `${base.slice(0, -'/responses'.length)}/chat/completions`
-  if (/\/v\d+$/i.test(base)) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
 }
 
 function buildOpenAiResponseFormat(

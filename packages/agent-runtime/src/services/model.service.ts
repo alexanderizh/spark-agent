@@ -5,7 +5,13 @@ import type {
   ProviderProfileRow,
 } from '@spark/storage'
 import type { ModelProfile } from '@spark/protocol'
-import { buildAnthropicAuthHeaders, createLogger, fetchJson, HttpError } from '@spark/shared'
+import {
+  buildAnthropicAuthHeaders,
+  createLogger,
+  fetchJson,
+  HttpError,
+  resolveOpenAiEndpointUrl,
+} from '@spark/shared'
 import { resolveProviderApiKey } from './provider-credential-resolver.js'
 import { llmClientIdentityHeaders } from './llm-client-identity.js'
 
@@ -544,12 +550,11 @@ function isGlmModel(model: string): boolean {
  * 已带版本段（/v1、/v2…）直接拼；否则补 /v1。
  * 渠道声明「完整 URL」（fullUrl=true）时原样请求，不做任何拼裁。
  */
+// OpenAI 兼容端点归一化统一委托 @spark/shared（与 provider.service / Codex 执行链路同源）。
 function getEmbeddingsEndpoint(apiEndpoint?: string, fullUrl?: boolean): string {
-  const base = (apiEndpoint ?? 'https://api.openai.com/v1').trim().replace(/\/+$/, '')
-  if (fullUrl === true) return base
-  if (base.endsWith('/embeddings')) return base
-  if (/\/v\d+$/.test(base)) return `${base}/embeddings`
-  return `${base}/v1/embeddings`
+  return resolveOpenAiEndpointUrl('embeddings', apiEndpoint, {
+    ...(fullUrl === true ? { fullUrl: true } : {}),
+  })
 }
 
 /**
@@ -557,11 +562,9 @@ function getEmbeddingsEndpoint(apiEndpoint?: string, fullUrl?: boolean): string 
  * 规则与 getEmbeddingsEndpoint 一致。
  */
 function getChatEndpoint(apiEndpoint?: string, fullUrl?: boolean): string {
-  const base = (apiEndpoint ?? 'https://api.openai.com/v1').trim().replace(/\/+$/, '')
-  if (fullUrl === true) return base
-  if (base.endsWith('/chat/completions')) return base
-  if (/\/v\d+$/.test(base)) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
+  return resolveOpenAiEndpointUrl('chat/completions', apiEndpoint, {
+    ...(fullUrl === true ? { fullUrl: true } : {}),
+  })
 }
 
 /**

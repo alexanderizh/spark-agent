@@ -4,9 +4,7 @@ import {
   type ProviderProfile,
   type SessionAgentAdapter,
 } from '@spark/protocol'
-
-const ANTHROPIC_DEFAULT_ENDPOINT = 'https://api.anthropic.com'
-const OPENAI_DEFAULT_ENDPOINT = 'https://api.openai.com/v1'
+import { resolveAnthropicMessagesUrl, resolveOpenAiEndpointUrl } from '@spark/shared'
 
 export class CanvasSessionRuntimeInvocationError extends Error {
   override readonly cause: unknown
@@ -43,6 +41,12 @@ export function buildCanvasSessionRuntimeRequestCall(input: {
   }
 }
 
+/**
+ * 画布「请求调用」卡片的模型地址（仅展示 / 追踪，不发请求）。
+ *
+ * 与 session runtime 的真实请求同源（@spark/shared 归一化），并尊重渠道
+ * 「完整 URL」开关——此前此处自带一套拼接且无视该开关，展示地址与真实请求不一致。
+ */
 export function resolveCanvasSessionRuntimeModelUrl(
   profile: ProviderProfile,
   adapter: SessionAgentAdapter,
@@ -50,47 +54,13 @@ export function resolveCanvasSessionRuntimeModelUrl(
   if (isBuiltInLocalCliProvider(profile)) {
     return adapter === 'codex' ? 'local-cli://codex' : 'local-cli://claude'
   }
+  const opts = { ...(profile.apiEndpointFullUrl === true ? { fullUrl: true } : {}) }
   if (adapter === 'codex') {
-    return profile.codexApiKind === 'chat'
-      ? openAiChatEndpoint(profile.apiEndpoint)
-      : openAiResponsesEndpoint(profile.apiEndpoint)
+    return resolveOpenAiEndpointUrl(
+      profile.codexApiKind === 'chat' ? 'chat/completions' : 'responses',
+      profile.apiEndpoint,
+      opts,
+    )
   }
-  return anthropicMessagesEndpoint(profile.apiEndpoint)
-}
-
-function anthropicMessagesEndpoint(apiEndpoint?: string): string {
-  const base = normalizeEndpoint(apiEndpoint, ANTHROPIC_DEFAULT_ENDPOINT)
-  if (base.endsWith('/v1/messages')) return base
-  if (base.endsWith('/v1')) return `${base}/messages`
-  return `${base}/v1/messages`
-}
-
-function openAiChatEndpoint(apiEndpoint?: string): string {
-  const base = normalizeEndpoint(apiEndpoint, OPENAI_DEFAULT_ENDPOINT)
-  if (base.endsWith('/chat/completions')) return base
-  if (base.endsWith('/responses')) return `${base.slice(0, -'/responses'.length)}/chat/completions`
-  if (endsWithVersionSegment(base)) return `${base}/chat/completions`
-  if (base.endsWith('/v1')) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
-}
-
-function openAiResponsesEndpoint(apiEndpoint?: string): string {
-  const base = normalizeEndpoint(apiEndpoint, OPENAI_DEFAULT_ENDPOINT)
-  if (base.endsWith('/responses')) return base
-  if (base.endsWith('/chat/completions')) {
-    return `${base.slice(0, -'/chat/completions'.length)}/responses`
-  }
-  if (endsWithVersionSegment(base)) return `${base}/responses`
-  if (base.endsWith('/v1')) return `${base}/responses`
-  return `${base}/v1/responses`
-}
-
-/** 与 agent-runtime 的 provider.service.ts 对齐：末段已是 /vN 的端点直接补后缀，不再追加 /v1。 */
-function endsWithVersionSegment(value: string): boolean {
-  const last = value.split('/').pop() ?? ''
-  return /^v\d+$/iu.test(last)
-}
-
-function normalizeEndpoint(custom: string | undefined, fallback: string): string {
-  return (custom?.trim() || fallback).replace(/\/+$/, '')
+  return resolveAnthropicMessagesUrl(profile.apiEndpoint, opts)
 }

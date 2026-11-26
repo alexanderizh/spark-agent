@@ -74,6 +74,7 @@ import {
   describeNetworkError,
   fetchJson,
   HttpError,
+  resolveOpenAiEndpointUrl,
   sanitizeRequestUrl,
 } from '@spark/shared'
 import { resolveProviderApiKey } from './provider-credential-resolver.js'
@@ -2995,37 +2996,22 @@ function getAnthropicMessagesEndpoint(apiEndpoint?: string, fullUrl?: boolean): 
   return `${base}/v1/messages`
 }
 
+// OpenAI 兼容端点归一化（补 /v1、尾缀换接、fullUrl 原样）统一委托 @spark/shared，
+// 与 Codex 执行链路、旁路生成器、渲染端预览同源，避免再次漂移。
+function openAiEndpointOptions(fullUrl?: boolean): { fullUrl: true } | undefined {
+  return fullUrl === true ? { fullUrl: true } : undefined
+}
+
 function getOpenAiChatCompletionsEndpoint(apiEndpoint: string, fullUrl?: boolean): string {
-  const base = apiEndpoint.replace(/\/+$/, '')
-  if (fullUrl === true) return base
-  if (base.endsWith('/chat/completions')) return base
-  if (base.endsWith('/responses')) return `${base.slice(0, -'/responses'.length)}/chat/completions`
-  if (endsWithVersionSegment(base)) return `${base}/chat/completions`
-  if (base.endsWith('/v1')) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
+  return resolveOpenAiEndpointUrl('chat/completions', apiEndpoint, openAiEndpointOptions(fullUrl))
 }
 
 function getOpenAiResponsesEndpoint(apiEndpoint: string, fullUrl?: boolean): string {
-  const base = apiEndpoint.replace(/\/+$/, '')
-  if (fullUrl === true) return base
-  if (base.endsWith('/responses')) return base
-  if (base.endsWith('/chat/completions'))
-    return `${base.slice(0, -'/chat/completions'.length)}/responses`
-  if (endsWithVersionSegment(base)) return `${base}/responses`
-  if (base.endsWith('/v1')) return `${base}/responses`
-  return `${base}/v1/responses`
+  return resolveOpenAiEndpointUrl('responses', apiEndpoint, openAiEndpointOptions(fullUrl))
 }
 
 function getOpenAiEmbeddingsEndpoint(apiEndpoint: string, fullUrl?: boolean): string {
-  const base = apiEndpoint.replace(/\/+$/, '')
-  if (fullUrl === true) return base
-  if (base.endsWith('/embeddings')) return base
-  if (base.endsWith('/chat/completions'))
-    return `${base.slice(0, -'/chat/completions'.length)}/embeddings`
-  if (base.endsWith('/responses')) return `${base.slice(0, -'/responses'.length)}/embeddings`
-  if (endsWithVersionSegment(base)) return `${base}/embeddings`
-  if (base.endsWith('/v1')) return `${base}/embeddings`
-  return `${base}/v1/embeddings`
+  return resolveOpenAiEndpointUrl('embeddings', apiEndpoint, openAiEndpointOptions(fullUrl))
 }
 
 const KNOWN_MODELS_COMPAT_SUFFIXES = [

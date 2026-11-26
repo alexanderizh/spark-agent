@@ -1,7 +1,7 @@
 # Anthropic 兼容渠道：端点写法与凭据投放经验
 
-> 记录日期: 2026-09-20
-> 适用范围: Claude 适配器（claude-sdk-executor）、spark 引擎 / spark CLI anthropic 路由、渠道连接探测、模型列表、会话标题/分支名/画布文本生成、桌面端 CLI 桥与子应用网关
+> 记录日期: 2026-09-20（2026-11-27 补第八节：OpenAI 兼容端点）
+> 适用范围: Claude 适配器（claude-sdk-executor）、spark 引擎 / spark CLI anthropic 路由、渠道连接探测、模型列表、会话标题/分支名/画布文本生成、桌面端 CLI 桥与子应用网关；第八节覆盖 Codex 执行器与全部 OpenAI 兼容直连调用点
 
 ## 一、端点有三种合法写法，用之前必须归一化
 
@@ -159,3 +159,67 @@ CLI 与桌面端走的是**不同**的两条 anthropic 调用链，但缺陷形�
   `sessions` 行的 provider/adapter/effort 快照；`turn_requests.error_message` 也有留痕。
 - 遗留：`.trim()` 崩溃精确行待复现（stack 日志已就位）；桌面端会话 UI 若正打开，
   级联重绑后列表展示可能滞后到下次刷新（DB 为事实源，未推事件，影响可忽略）。
+
+## 八、OpenAI 兼容端点：同一类病、同一个药方（2026-11-27 修复）
+
+### 现象与根因
+
+- 现象：自部署 Ollama 渠道 `apiEndpoint` 填裸根 `http://1.14.159.152:13004`，
+  配置阶段「测试连接」「拉模型」「地址预览」全绿，主对话却报
+  `agent_error: 404 page not found, url: http://1.14.159.152:13004/responses`；
+  同渠道会话标题生成也 404。
+- 根因：仓库里「归一化 OpenAI 端点（补 `/v1`）」这段逻辑有 **9 份私有拷贝**
+  （provider.service、canvas-text-generator、tool-package-built-in-capabilities、
+  provider-vision-executor、model.service、ProvidersView、SparkCliBridgeService、
+  canvasTextTaskRequestCall、codex-openai-executor），各写一套；而 **Codex 三执行器**
+  （app-server `openai_base_url`、sdk `CodexOptions.baseUrl`、源头
+  `buildCodexCliModelProviderConfig`）和标题 / 分支名 / wiki 三个生成器**完全不做归一化**，
+  原样下发 `base_url`，Codex 自行追加 `/responses` → 裸根拼成 `…/responses` → 404。
+  「预览补、下发不补」的不一致让配置阶段看不出问题。
+- 为什么只有这条渠道坏：对照 CodexCN（正常）逐字段只差 URL 末尾有没有 `/v1`——
+  它是**碰巧**带了版本段，不是配置得更对；两条渠道走的是同一行代码。
+- 漏接线原因：`ceebfce05` 为渠道加了「完整 URL」开关 `apiEndpointFullUrl` 并声称
+  「执行链路全量接线」，但清单漏掉了两个 Codex 执行器；
+  `SDKExecutorConfig.apiEndpointFullUrl` 的注释（「Codex chat 适配器摘能力尾缀后自洽」）
+  早已写好，实际从未接线。
+
+### 规则（`@spark/shared/openai-endpoint.ts`，与第一节 Anthropic 侧对称）
+
+| 函数 | 给谁用 | 语义 |
+| --- | --- | --- |
+| `resolveOpenAiBaseUrl(endpoint, { fullUrl })` | 自行追加能力尾缀的客户端：Codex `base_url` / `openai_base_url`、openai SDK `baseURL` | 保证**不带**能力尾缀；裸根补 `/v1`；已带能力尾缀则摘掉；`fullUrl` 下仅摘标准尾缀、**不补版本段** |
+| `resolveOpenAiEndpointUrl(capability, endpoint, { fullUrl })` | 直连 HTTP（fetch） | 保证**恰好一个**能力尾缀（`chat/completions` / `responses` / `embeddings`）；已带任一能力尾缀则换接且不补 `/v1`；`fullUrl` 下原样 |
+| `normalizeOpenAiEndpoint` | 两者共用 | trim + 去尾斜杠；空值回落 `https://api.openai.com/v1` |
+
+- **不变量**（未开 fullUrl）：`resolveOpenAiBaseUrl(x) + '/' + cap === resolveOpenAiEndpointUrl(cap, x)`，
+  同一份渠道配置走 SDK 与直连收敛到同一地址——单测以输入矩阵 × 三能力全组合锁定。
+- 版本段判定 `/^v\d+$/i`（含 `/v4`，智谱风格）；`/v3` 等非标版本段同样直接追加，不再补 `/v1`。
+- 与 Anthropic 侧的关键差异：Anthropic SDK 追加的是**带版本**的 `/v1/messages`，
+  所以 `resolveAnthropicBaseUrl` 要摘掉末尾版本段；Codex / openai SDK 追加的是
+  **不带版本**的 `/responses`、`/chat/completions`，所以 `resolveOpenAiBaseUrl`
+  **保留**版本段、只补不补裁。照抄 Anthropic 规则会把 `…/v1` 错摘成裸根。
+
+### Codex 的 fullUrl 语义（逃生口）
+
+- `fullUrl: false`（默认）：裸根补 `/v1`——本次修复的行为变化，只影响「末段无版本段」
+  的端点，这类配置今天在对应链路上本就 404；已带 `/v1`、`/vN` 的既有配置逐字节不变。
+- `fullUrl: true`：仅摘标准能力尾缀（`…/v3/responses` → `…/v3`，Codex 拼回自洽），
+  裸根原样不补 `/v1`——极少数把 `/responses` 暴露在**根路径**的网关开这个开关即可。
+- 透传链：渠道 `apiEndpointFullUrl` → `SDKExecutorConfig.apiEndpointFullUrl` →
+  源头 `buildCodexCliModelProviderConfig({ apiEndpointFullUrl })`（主循环与团队成员
+  `resolveCodexMemberExecutionProfile` 两处调用点都传）+ 两个直读 `config.apiEndpoint` 的叶子。
+
+### 排查与复现要点
+
+- 应用内 404 先看 URL **有没有 `/v1`**：`agent_events` 里 `agent_error` 的 `url:` 字段
+  是 Codex 实际请求地址，与表单预览对比即可确认「预览补、下发不补」。
+- 执行器级复现（不碰应用数据）：隔离 `CODEX_HOME` 用内置 Codex 对 base_url 直接
+  `codex exec "reply with exactly: ok"`，不带 `/v1` 报错与应用内逐字一致，带上即通。
+- `spark-engine` 自己的 `responsesEndpoint` 早已对裸根补 `/v1`，Spark 引擎路线没有此 bug；
+  其版本段判断只认 `/v1`（不含 `v\d+`），与引擎 anthropic 侧一致，对齐属独立行为变更。
+- 旁路超时（问候语 / 记忆抽取 12s、标题 / 测试连接 15s）对冷启动的自部署大模型
+  （`gemma4:latest` 9.6GB 实测首字节 63s）必超时，与端点无关，Ollama 侧调大 `OLLAMA_KEEP_ALIVE`。
+- 单测：`packages/shared/src/openai-endpoint.test.ts` 内联了收敛前 provider.service
+  三个私有拷贝作为 oracle，断言逐字节一致（仅修正「`…/embeddings` 做 chat 拼出双重尾缀」
+  一处必然 404 的边角）；`codex-endpoint-normalization.test.ts` 锁定源头 + 两叶子 + 两下游
+  对同一输入收敛到同一 base。以后新增 OpenAI 直连调用点，**只准 import 共享规则**。

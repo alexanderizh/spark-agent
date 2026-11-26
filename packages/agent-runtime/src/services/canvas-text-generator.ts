@@ -6,7 +6,11 @@
  * 失败返回 { error }，由调用方决定回退。
  */
 
-import { buildAnthropicAuthHeaders, createLogger } from '@spark/shared'
+import {
+  buildAnthropicAuthHeaders,
+  createLogger,
+  resolveOpenAiEndpointUrl,
+} from '@spark/shared'
 import type { MediaRequestCall } from '@spark/protocol'
 import {
   toOpenAIResponsesReasoningEffort,
@@ -25,7 +29,6 @@ const ERROR_DETAIL_MAX_LENGTH = 2_000
 const REQUEST_TEXT_MAX_LENGTH = 100_000
 
 const ANTHROPIC_DEFAULT_ENDPOINT = 'https://api.anthropic.com'
-const OPENAI_DEFAULT_ENDPOINT = 'https://api.openai.com/v1'
 
 export class CanvasTextProviderError extends Error {
   readonly code = 'provider_http_error'
@@ -524,31 +527,18 @@ function getAnthropicMessagesEndpoint(apiEndpoint?: string, fullUrl?: boolean): 
   return `${base}/v1/messages`
 }
 
+// OpenAI 兼容端点归一化（补 /v1、尾缀换接、fullUrl 原样、空值回落官方默认）统一委托
+// @spark/shared，与 Codex 执行链路、provider.service、渲染端预览同源。
 function getOpenAiChatCompletionsEndpoint(apiEndpoint?: string, fullUrl?: boolean): string {
-  const base = normalizeEndpoint(apiEndpoint, OPENAI_DEFAULT_ENDPOINT)
-  if (fullUrl === true) return base.replace(/\/+$/, '')
-  if (base.endsWith('/chat/completions')) return base
-  if (base.endsWith('/responses')) return `${base.slice(0, -'/responses'.length)}/chat/completions`
-  if (endsWithVersionSegment(base)) return `${base}/chat/completions`
-  if (base.endsWith('/v1')) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
+  return resolveOpenAiEndpointUrl('chat/completions', apiEndpoint, {
+    ...(fullUrl === true ? { fullUrl: true } : {}),
+  })
 }
 
 function getOpenAiResponsesEndpoint(apiEndpoint?: string, fullUrl?: boolean): string {
-  const base = normalizeEndpoint(apiEndpoint, OPENAI_DEFAULT_ENDPOINT)
-  if (fullUrl === true) return base.replace(/\/+$/, '')
-  if (base.endsWith('/responses')) return base
-  if (base.endsWith('/chat/completions'))
-    return `${base.slice(0, -'/chat/completions'.length)}/responses`
-  if (endsWithVersionSegment(base)) return `${base}/responses`
-  if (base.endsWith('/v1')) return `${base}/responses`
-  return `${base}/v1/responses`
-}
-
-/** 与 provider.service.ts 的同名判定对齐：末段已是 /vN 的端点直接补后缀，不再追加 /v1。 */
-function endsWithVersionSegment(value: string): boolean {
-  const last = value.split('/').pop() ?? ''
-  return /^v\d+$/iu.test(last)
+  return resolveOpenAiEndpointUrl('responses', apiEndpoint, {
+    ...(fullUrl === true ? { fullUrl: true } : {}),
+  })
 }
 
 function normalizeEndpoint(custom: string | undefined, fallback: string): string {

@@ -42,6 +42,37 @@ describe('canvas session runtime request diagnostics', () => {
     ).toBe('https://open.bigmodel.cn/api/coding/paas/v4/chat/completions')
   })
 
+  it('appends /v1 to a bare-root endpoint so the shown URL matches the real Codex request', () => {
+    // 自部署 Ollama 事故：此前展示 …/responses（与 Codex 修复前的 404 地址一致）
+    const bare = { apiEndpoint: 'http://1.14.159.152:13004' }
+    expect(resolveCanvasSessionRuntimeModelUrl(profile(bare), 'codex')).toBe(
+      'http://1.14.159.152:13004/v1/responses',
+    )
+    expect(
+      resolveCanvasSessionRuntimeModelUrl(profile({ ...bare, codexApiKind: 'chat' }), 'codex'),
+    ).toBe('http://1.14.159.152:13004/v1/chat/completions')
+  })
+
+  it('honours the fullUrl switch for both OpenAI and Anthropic profiles', () => {
+    // 此前完全无视 apiEndpointFullUrl：展示地址与真实请求不一致
+    const full = { apiEndpoint: 'https://gw.example.com/api/coding/v3/responses', apiEndpointFullUrl: true }
+    expect(resolveCanvasSessionRuntimeModelUrl(profile(full), 'codex')).toBe(
+      'https://gw.example.com/api/coding/v3/responses',
+    )
+    const fullChat = { apiEndpoint: 'https://gw.example.com/api/v3/chat/completions', apiEndpointFullUrl: true }
+    expect(
+      resolveCanvasSessionRuntimeModelUrl(profile({ ...fullChat, codexApiKind: 'chat' }), 'codex'),
+    ).toBe('https://gw.example.com/api/v3/chat/completions')
+    const fullAnthropic = {
+      provider: 'anthropic',
+      apiEndpoint: 'https://gw.example.com/api/coding/v3/messages',
+      apiEndpointFullUrl: true,
+    }
+    expect(resolveCanvasSessionRuntimeModelUrl(profile(fullAnthropic), 'claude-sdk')).toBe(
+      'https://gw.example.com/api/coding/v3/messages',
+    )
+  })
+
   it('labels built-in CLI execution without pretending it is a captured HTTP request', () => {
     const local = profile({
       id: 'local-codex-cli',

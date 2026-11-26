@@ -4,7 +4,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 
-import { buildAnthropicAuthHeaders, createLogger, resolveAnthropicMessagesUrl } from '@spark/shared'
+import {
+  buildAnthropicAuthHeaders,
+  createLogger,
+  resolveAnthropicMessagesUrl,
+  resolveOpenAiEndpointUrl,
+} from '@spark/shared'
 import { AUTO_ROUTER_PROVIDER_TYPE } from '@spark/protocol'
 
 const MAX_REQUEST_BYTES = 32 * 1024 * 1024
@@ -496,7 +501,6 @@ function upstreamUrl(
 ): string {
   const fallback =
     protocol === 'anthropic-messages' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'
-  const base = (provider.apiEndpoint?.trim() || fallback).replace(/\/+$/u, '')
   if (protocol === 'anthropic-messages') {
     // 渠道配置允许填根地址 / …/v1 / 完整 …/v1/messages；共享归一化保证恰好一个
     // /v1/messages 后缀（裸 /messages 也要收敛，否则会拼成 …/messages/v1/messages）。
@@ -505,20 +509,11 @@ function upstreamUrl(
       fullUrl: provider.apiEndpointFullUrl === true,
     })
   }
-  // openai-responses：渠道声明「完整 URL」时原样请求（仅去尾部斜杠）。
-  if (provider.apiEndpointFullUrl === true) return base
-  if (base.endsWith('/responses')) return base
-  if (base.endsWith('/chat/completions'))
-    return `${base.slice(0, -'/chat/completions'.length)}/responses`
-  if (endsWithVersionSegment(base)) return `${base}/responses`
-  if (base.endsWith('/v1')) return `${base}/responses`
-  return `${base}/v1/responses`
-}
-
-/** 与 agent-runtime 的 getOpenAiResponsesEndpoint 对齐：末段已是 /vN 的端点直接补 /responses，不再追加 /v1。 */
-function endsWithVersionSegment(value: string): boolean {
-  const last = value.split('/').pop() ?? ''
-  return /^v\d+$/iu.test(last)
+  // openai-responses：共享归一化保证恰好一个 /responses 后缀（裸根补 /v1、尾缀换接），
+  // 与 agent-runtime 的 Codex 执行链路同源。渠道声明「完整 URL」时原样请求。
+  return resolveOpenAiEndpointUrl('responses', provider.apiEndpoint?.trim() || fallback, {
+    fullUrl: provider.apiEndpointFullUrl === true,
+  })
 }
 
 function upstreamHeaders(

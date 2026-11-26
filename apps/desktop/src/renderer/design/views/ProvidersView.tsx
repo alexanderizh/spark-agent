@@ -17,6 +17,7 @@ import {
 } from '@lobehub/ui'
 // TODO(lobe-migration): @lobehub/ui 没有 Badge/Switch 命名导出;临时从 antd 引用,与 SparkOverlays 行为一致
 import { Badge, Switch, Tooltip } from 'antd'
+import { resolveAnthropicMessagesUrl, resolveOpenAiEndpointUrl } from '@spark/shared'
 import { translate, useI18n } from '../i18n'
 import { Icons } from '../Icons'
 import { ProviderModelCatalog } from '../components/ProviderModelCatalog'
@@ -268,10 +269,18 @@ function buildRequestEndpointPreview(
     return { label: translate('providersView.t2'), url: getMediaRequestPreviewUrl(baseUrl, form, mediaProvider) }
   }
   if (form.provider === 'anthropic') {
-    return { label: translate('providersView.t2'), url: getAnthropicMessagesPreviewUrl(baseUrl) }
+    return { label: translate('providersView.t2'), url: resolveAnthropicMessagesUrl(baseUrl) }
   }
 
+  // 端点预览与真实请求同源（@spark/shared 归一化）：此前预览自带一套「补 /v1」逻辑，
+  // 而 Codex 执行链路不做归一化，导致预览显示 …/v1/responses、真实请求却打 …/responses → 404。
   // codexApiKind 选 embedding 时显示 embeddings 端点（自动按 baseURL 是否带 /v\d+ 决定拼 /embeddings 还是 /v1/embeddings）
+  const capability =
+    form.codexApiKind === 'responses'
+      ? 'responses'
+      : form.codexApiKind === 'embedding'
+        ? 'embeddings'
+        : 'chat/completions'
   return {
     label:
       form.codexApiKind === 'responses'
@@ -279,50 +288,8 @@ function buildRequestEndpointPreview(
         : form.codexApiKind === 'embedding'
           ? translate('providersView.t3Desc')
           : translate('providersView.t4'),
-    url:
-      form.codexApiKind === 'responses'
-        ? getOpenAiCompatibleResponsesPreviewUrl(baseUrl)
-        : form.codexApiKind === 'embedding'
-          ? getOpenAiCompatibleEmbeddingsPreviewUrl(baseUrl)
-          : getOpenAiCompatibleChatPreviewUrl(baseUrl),
+    url: resolveOpenAiEndpointUrl(capability, baseUrl),
   }
-}
-
-function getAnthropicMessagesPreviewUrl(apiEndpoint: string): string {
-  const base = apiEndpoint.replace(/\/+$/, '')
-  if (base.endsWith('/v1/messages')) return base
-  if (base.endsWith('/v1')) return `${base}/messages`
-  return `${base}/v1/messages`
-}
-
-function getOpenAiCompatibleChatPreviewUrl(apiEndpoint: string): string {
-  const base = apiEndpoint.replace(/\/+$/, '')
-  if (base.endsWith('/chat/completions')) return base
-  if (base.endsWith('/responses')) return `${base.slice(0, -'/responses'.length)}/chat/completions`
-  if (endsWithVersionSegment(base)) return `${base}/chat/completions`
-  if (base.endsWith('/v1')) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
-}
-
-function getOpenAiCompatibleResponsesPreviewUrl(apiEndpoint: string): string {
-  const base = apiEndpoint.replace(/\/+$/, '')
-  if (base.endsWith('/responses')) return base
-  if (base.endsWith('/chat/completions'))
-    return `${base.slice(0, -'/chat/completions'.length)}/responses`
-  if (endsWithVersionSegment(base)) return `${base}/responses`
-  if (base.endsWith('/v1')) return `${base}/responses`
-  return `${base}/v1/responses`
-}
-
-// embeddings URL 推算（与 model.service.ts getEmbeddingsEndpoint 一致）：
-// baseURL 已带 /v\d+（如 /v1 /v4）→ 拼 /embeddings；否则补 /v1/embeddings。
-// 智谱 https://open.bigmodel.cn/api/paas/v4（带 /v4）→ .../v4/embeddings ✓
-function getOpenAiCompatibleEmbeddingsPreviewUrl(apiEndpoint: string): string {
-  const base = apiEndpoint.replace(/\/+$/, '')
-  if (base.endsWith('/embeddings')) return base
-  if (endsWithVersionSegment(base)) return `${base}/embeddings`
-  if (base.endsWith('/v1')) return `${base}/embeddings`
-  return `${base}/v1/embeddings`
 }
 
 export function resolveCodexApiKind(
@@ -378,11 +345,6 @@ function buildAutoFetchModelsSignature(
     apiKey.length,
     apiKey.slice(-6),
   ].join('|')
-}
-
-function endsWithVersionSegment(value: string): boolean {
-  const last = value.split('/').pop() ?? ''
-  return /^v\d+$/i.test(last)
 }
 
 const SUPPORTED_IMAGE_PROVIDERS: readonly ImageProviderKind[] = [

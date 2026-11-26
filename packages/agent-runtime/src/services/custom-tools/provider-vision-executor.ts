@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { CustomToolRecord, ProviderVisionToolSpec } from '@spark/protocol'
 import { ProviderProfileRepository } from '@spark/storage'
 import type { SparkDatabase } from '@spark/storage'
-import { clipTextHeadTail } from '@spark/shared'
+import { clipTextHeadTail, resolveOpenAiEndpointUrl } from '@spark/shared'
 import { resolveProviderApiKey } from '../provider-credential-resolver.js'
 import { validateToolInput } from './custom-tool-input-validator.js'
 import { CustomToolError } from './custom-tool-errors.js'
@@ -39,16 +39,6 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_TOTAL_IMAGE_BYTES = 50 * 1024 * 1024
 const MAX_PROVIDER_RESPONSE_BYTES = 1_048_576
-
-function chatCompletionsEndpoint(apiEndpoint: string, fullUrl?: boolean): string {
-  const base = apiEndpoint.trim().replace(/\/+$/, '')
-  // 渠道声明「完整 URL」：所填地址即最终请求地址，不做任何拼裁。
-  if (fullUrl === true) return base
-  if (base.endsWith('/chat/completions')) return base
-  if (base.endsWith('/responses')) return `${base.slice(0, -'/responses'.length)}/chat/completions`
-  if (/\/v\d+$/i.test(base)) return `${base}/chat/completions`
-  return `${base}/v1/chat/completions`
-}
 
 async function imagePathToDataUrl(filePath: string): Promise<{ dataUrl: string; bytes: number }> {
   if (!path.isAbsolute(filePath)) {
@@ -170,7 +160,9 @@ export async function executeProviderVisionTool(
   if (!config.apiEndpoint?.trim()) {
     throw new CustomToolError('INVALID_INPUT', '图像理解 Provider 未配置 API 地址')
   }
-  const endpoint = chatCompletionsEndpoint(config.apiEndpoint, config.apiEndpointFullUrl)
+  const endpoint = resolveOpenAiEndpointUrl('chat/completions', config.apiEndpoint, {
+    ...(config.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+  })
   let targetOrigin: string
   try {
     targetOrigin = new URL(endpoint).origin
