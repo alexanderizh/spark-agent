@@ -873,6 +873,92 @@ describe('CodexOpenAIExecutor', () => {
     )
   })
 
+  it('appends /v1 to a bare-root endpoint (self-hosted Ollama 404 incident)', async () => {
+    // 原私有实现只摘能力尾缀不补版本段：裸根 → SDK 打 http://host:13004/chat/completions → 404
+    chatCreate.mockResolvedValue(streamFrom([{ choices: [{ delta: { content: 'OK' } }] }]))
+    const invocationObserver = vi.fn()
+
+    await new CodexOpenAIExecutor().executeTurn(
+      'session-1',
+      'turn-1',
+      'hello',
+      makeConfig({
+        apiEndpoint: 'http://1.14.159.152:13004',
+        invocationObserver,
+      }),
+    )
+
+    expect(openAIConstructor).toHaveBeenCalledWith({
+      apiKey: 'sk-test',
+      baseURL: 'http://1.14.159.152:13004/v1',
+    })
+    expect(invocationObserver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          endpoint: 'http://1.14.159.152:13004/v1/chat/completions',
+        }),
+      }),
+    )
+  })
+
+  it('keeps a non-standard version segment with the fullUrl switch on', async () => {
+    chatCreate.mockResolvedValue(streamFrom([{ choices: [{ delta: { content: 'OK' } }] }]))
+    const invocationObserver = vi.fn()
+
+    await new CodexOpenAIExecutor().executeTurn(
+      'session-1',
+      'turn-1',
+      'hello',
+      makeConfig({
+        apiEndpoint: 'https://gw.example.com/api/coding/v3/chat/completions',
+        apiEndpointFullUrl: true,
+        invocationObserver,
+      }),
+    )
+
+    // 仅摘标准能力尾缀，不补 /v1；SDK 自行拼回 /chat/completions
+    expect(openAIConstructor).toHaveBeenCalledWith({
+      apiKey: 'sk-test',
+      baseURL: 'https://gw.example.com/api/coding/v3',
+    })
+    expect(invocationObserver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          endpoint: 'https://gw.example.com/api/coding/v3/chat/completions',
+        }),
+      }),
+    )
+  })
+
+  it('leaves a bare-root endpoint untouched with the fullUrl switch on (escape hatch)', async () => {
+    // 极少数网关把 /chat/completions 暴露在根路径：开「完整 URL」后不补 /v1
+    chatCreate.mockResolvedValue(streamFrom([{ choices: [{ delta: { content: 'OK' } }] }]))
+    const invocationObserver = vi.fn()
+
+    await new CodexOpenAIExecutor().executeTurn(
+      'session-1',
+      'turn-1',
+      'hello',
+      makeConfig({
+        apiEndpoint: 'http://h.example',
+        apiEndpointFullUrl: true,
+        invocationObserver,
+      }),
+    )
+
+    expect(openAIConstructor).toHaveBeenCalledWith({
+      apiKey: 'sk-test',
+      baseURL: 'http://h.example',
+    })
+    expect(invocationObserver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({
+          endpoint: 'http://h.example/chat/completions',
+        }),
+      }),
+    )
+  })
+
   it('cancels the direct Chat request without emitting an uncaught error', async () => {
     chatCreate.mockImplementation(async (_body: unknown, options: { signal: AbortSignal }) => {
       await new Promise((_resolve, reject) => {

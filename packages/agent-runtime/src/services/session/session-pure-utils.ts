@@ -17,7 +17,7 @@ import {
   SkillRepository,
   TeamDiscussionRepository,
 } from '@spark/storage'
-import { providerPromptWindowTokens } from '@spark/shared'
+import { providerPromptWindowTokens, resolveOpenAiBaseUrl } from '@spark/shared'
 import type {
   AgentItem,
   WorkflowItem,
@@ -1493,6 +1493,8 @@ export function buildCodexCliModelProviderConfig(params: {
   providerProfileId: string
   providerName: string
   apiEndpoint?: string
+  /** 渠道「完整 URL」开关：base_url 仅摘标准能力尾缀，不补版本段。 */
+  apiEndpointFullUrl?: boolean | undefined
   apiKind: 'chat' | 'responses'
   apiKey: string
 }): NonNullable<SDKExecutorConfig['codexCliProvider']> {
@@ -1501,9 +1503,12 @@ export function buildCodexCliModelProviderConfig(params: {
     id: `spark_${params.providerProfileId}`,
     name: params.providerName,
     wireApi: params.apiKind,
-    ...(params.apiEndpoint != null && params.apiEndpoint.trim().length > 0
-      ? { baseUrl: params.apiEndpoint.trim() }
-      : { baseUrl: 'https://api.openai.com/v1' }),
+    // Codex 在 base_url 后自行追加 /responses 或 /chat/completions：裸根地址
+    // （如自部署 Ollama 的 http://host:13004）必须补 /v1，否则拼成 …/responses → 404。
+    // 空值由 resolveOpenAiBaseUrl 回落官方默认地址。
+    baseUrl: resolveOpenAiBaseUrl(params.apiEndpoint, {
+      ...(params.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+    }),
     envKey,
     env: { [envKey]: params.apiKey },
   }
@@ -1531,6 +1536,8 @@ export function resolveCodexMemberExecutionProfile(args: {
   apiKey: string
   codexApiKind?: 'chat' | 'responses' | undefined
   apiEndpoint?: string | undefined
+  /** 渠道「完整 URL」开关：透传给 codexCliProvider.baseUrl 归一化。 */
+  apiEndpointFullUrl?: boolean | undefined
 }): {
   isCodexMember: boolean
   permissionMode: SDKExecutorConfig['permissionMode']
@@ -1567,6 +1574,7 @@ export function resolveCodexMemberExecutionProfile(args: {
                   apiKind: args.codexApiKind ?? 'responses',
                   apiKey: args.apiKey,
                   ...(args.apiEndpoint !== undefined ? { apiEndpoint: args.apiEndpoint } : {}),
+                  ...(args.apiEndpointFullUrl === true ? { apiEndpointFullUrl: true } : {}),
                 }),
               }
             : {}),

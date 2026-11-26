@@ -4,6 +4,7 @@ import type { AgentEvent } from '@spark/protocol'
 import {
   estimateTokensBounded,
   resolveModelContextWindow,
+  resolveOpenAiBaseUrl,
   resolveSoftContextLimit,
   resolveSoftContextLimitForWindow,
 } from '@spark/shared'
@@ -69,10 +70,15 @@ export class CodexOpenAIExecutor implements EngineExecutor {
       seq: 0,
     })
     const prompt = buildCodexChatPrompt(userMessage, config)
+    const endpointOpts = {
+      ...(config.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+    }
     const client = new OpenAI({
       apiKey: config.apiKey,
+      // openai SDK 在 baseURL 后自行追加 /chat/completions：经共享规则归一化，
+      // 裸根地址补 /v1（原私有实现只摘尾缀不补版本段，裸根会拼成 …/chat/completions → 404）。
       ...(config.apiEndpoint != null && config.apiEndpoint.trim().length > 0
-        ? { baseURL: resolveChatApiBaseUrl(config.apiEndpoint) }
+        ? { baseURL: resolveOpenAiBaseUrl(config.apiEndpoint, endpointOpts) }
         : {}),
     })
     const controller = new AbortController()
@@ -142,7 +148,8 @@ export class CodexOpenAIExecutor implements EngineExecutor {
       config.invocationObserver?.({
         transport: 'openai-chat',
         request: {
-          endpoint: resolveChatCompletionsEndpoint(config.apiEndpoint),
+          // 与 openai SDK 实际请求路径同源：baseURL（经同一归一化）+ /chat/completions
+          endpoint: `${resolveOpenAiBaseUrl(config.apiEndpoint, endpointOpts)}/chat/completions`,
           body: { ...requestBody, messages: redactOpenAIChatImages(requestBody.messages) },
           credentials: '[redacted]',
         },
@@ -552,15 +559,4 @@ function buildMcpNotice(mcpServers: SDKExecutorConfig['mcpServers']): string {
     ...names.map((name) => `- ${name}`),
     'This Chat Completions provider does not expose the Codex local tool runtime. Do not claim to have called these tools.',
   ].join('\n')
-}
-
-function resolveChatCompletionsEndpoint(apiEndpoint: string | undefined): string {
-  return `${resolveChatApiBaseUrl(apiEndpoint)}/chat/completions`
-}
-
-function resolveChatApiBaseUrl(apiEndpoint: string | undefined): string {
-  const base = apiEndpoint?.trim().replace(/\/+$/, '') || 'https://api.openai.com/v1'
-  if (base.endsWith('/chat/completions')) return base.slice(0, -'/chat/completions'.length)
-  if (base.endsWith('/responses')) return base.slice(0, -'/responses'.length)
-  return base
 }

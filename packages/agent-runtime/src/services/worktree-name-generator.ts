@@ -14,6 +14,7 @@ import {
   fetchJson,
   HttpError,
   resolveAnthropicMessagesUrl,
+  resolveOpenAiEndpointUrl,
 } from '@spark/shared'
 
 const log = createLogger('worktree-name-generator')
@@ -23,7 +24,6 @@ const REQUEST_TIMEOUT_MS = 8_000
 const SLUG_MAX_CHARS = 40
 
 const ANTHROPIC_DEFAULT_ENDPOINT = 'https://api.anthropic.com'
-const OPENAI_DEFAULT_ENDPOINT = 'https://api.openai.com/v1'
 
 export interface GenerateWorktreeNameParams {
   /** Provider 类型（'anthropic' | 'openai' | ...） */
@@ -142,10 +142,10 @@ async function callOpenAICompatible(
   params: GenerateWorktreeNameParams,
   prompt: string,
 ): Promise<string | null> {
-  const endpoint = normalizeEndpoint(params.apiEndpoint, OPENAI_DEFAULT_ENDPOINT)
-  // 渠道声明「完整 URL」时原样请求（用户填的已是最终 chat 地址），否则拼接后缀。
-  const url =
-    params.apiEndpointFullUrl === true ? endpoint : `${endpoint}/chat/completions`
+  // 渠道声明「完整 URL」时原样请求；否则经共享规则归一化——裸根地址补 /v1。
+  const url = resolveOpenAiEndpointUrl('chat/completions', params.apiEndpoint, {
+    ...(params.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+  })
   const body = {
     model: params.model,
     max_tokens: 32,

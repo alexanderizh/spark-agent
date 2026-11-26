@@ -17,6 +17,7 @@ import {
   createLogger,
   estimateTokensBounded,
   resolveModelContextWindow,
+  resolveOpenAiBaseUrl,
   resolveSoftContextLimit,
   resolveSoftContextLimitForWindow,
 } from '@spark/shared'
@@ -702,7 +703,8 @@ export class CodexSdkExecutor implements EngineExecutor {
   }
 }
 
-function buildCodexOptions(
+/** 构建 @openai/codex-sdk 的 CodexOptions；导出供单测锁定 baseUrl 归一化。 */
+export function buildCodexOptions(
   config: SDKExecutorConfig,
   skillIsolation: CodexSkillIsolation,
 ): CodexOptions {
@@ -721,8 +723,13 @@ function buildCodexOptions(
   if (bundledCodex != null) prependPathDirs(env, bundledCodex.pathDirs)
   return {
     apiKey: config.apiKey,
+    // Codex SDK 在 baseUrl 后自行追加能力尾缀：经共享规则归一化，裸根地址补 /v1。
     ...(config.apiEndpoint != null && config.apiEndpoint.trim().length > 0
-      ? { baseUrl: config.apiEndpoint.trim().replace(/\/+$/, '') }
+      ? {
+          baseUrl: resolveOpenAiBaseUrl(config.apiEndpoint, {
+            ...(config.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+          }),
+        }
       : {}),
     ...(bundledCodex != null ? { codexPathOverride: bundledCodex.executablePath } : {}),
     config: buildCodexConfig(config, skillIsolation),

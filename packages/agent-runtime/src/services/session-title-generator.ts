@@ -12,6 +12,7 @@ import {
   fetchText,
   HttpError,
   resolveAnthropicMessagesUrl,
+  resolveOpenAiEndpointUrl,
 } from '@spark/shared'
 
 const log = createLogger('session-title-generator')
@@ -29,7 +30,6 @@ const REQUEST_TIMEOUT_MS = 15_000
 const TITLE_MAX_OUTPUT_TOKENS = 4096
 
 const ANTHROPIC_DEFAULT_ENDPOINT = 'https://api.anthropic.com'
-const OPENAI_DEFAULT_ENDPOINT = 'https://api.openai.com/v1'
 
 export interface GenerateTitleParams {
   /** Provider 类型，与 provider_profiles.provider_type 一致（'anthropic' | 'openai' | ...） */
@@ -152,9 +152,11 @@ async function callOpenAICompatible(
   params: GenerateTitleParams,
   prompt: string,
 ): Promise<string | null> {
-  const endpoint = normalizeEndpoint(params.apiEndpoint, OPENAI_DEFAULT_ENDPOINT)
-  // 渠道声明「完整 URL」时原样请求（用户填的已是最终 chat 地址），否则拼接后缀。
-  const url = params.apiEndpointFullUrl === true ? endpoint : `${endpoint}/chat/completions`
+  // 渠道声明「完整 URL」时原样请求；否则经共享规则归一化——裸根地址补 /v1，
+  // 避免（与主对话同因的）…/chat/completions → 404。空值回落官方默认地址。
+  const url = resolveOpenAiEndpointUrl('chat/completions', params.apiEndpoint, {
+    ...(params.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+  })
   const context: TitleRequestContext = {
     url,
     headers: {

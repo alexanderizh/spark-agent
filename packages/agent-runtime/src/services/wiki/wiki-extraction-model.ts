@@ -20,6 +20,7 @@ import {
   fetchJson,
   HttpError,
   resolveAnthropicMessagesUrl,
+  resolveOpenAiEndpointUrl,
 } from '@spark/shared'
 
 const log = createLogger('wiki:extraction-model')
@@ -112,8 +113,10 @@ async function callAnthropic(params: WikiExtractionModelParams): Promise<string 
 }
 
 async function callOpenAICompatible(params: WikiExtractionModelParams): Promise<string | null> {
-  const endpoint = normalizeEndpoint(params.apiEndpoint, OPENAI_DEFAULT_ENDPOINT)
-  const url = params.apiEndpointFullUrl === true ? endpoint : `${endpoint}/chat/completions`
+  // 渠道声明「完整 URL」时原样请求；否则经共享规则归一化——裸根地址补 /v1。
+  const url = resolveOpenAiEndpointUrl('chat/completions', params.apiEndpoint, {
+    ...(params.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+  })
   const baseBody = {
     model: params.model,
     temperature: 0.2,

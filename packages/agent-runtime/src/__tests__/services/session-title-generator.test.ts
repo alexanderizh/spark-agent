@@ -353,3 +353,44 @@ describe('generateSessionTitle（Anthropic 路径）', () => {
     expect(warnMock).toHaveBeenCalled()
   })
 })
+
+describe('generateSessionTitle（OpenAI 兼容端点归一化）', () => {
+  // 自部署 Ollama 事故：渠道填裸根地址时，标题生成曾直打 …/chat/completions → 404；
+  // 主对话（Codex）同因。两者现共用 @spark/shared resolveOpenAiEndpointUrl。
+  it('裸根地址实际请求 …/v1/chat/completions（本次事故）', async () => {
+    fetchJsonMock.mockResolvedValueOnce(okCompletion('官网首页布局优化'))
+    await generateSessionTitle({ ...BASE_PARAMS, apiEndpoint: 'http://1.14.159.152:13004' })
+    expect(fetchJsonMock.mock.calls[0]?.[0]).toBe('http://1.14.159.152:13004/v1/chat/completions')
+  })
+
+  it('已带版本段的地址不变；完整能力地址不重复拼接', async () => {
+    fetchJsonMock.mockResolvedValueOnce(okCompletion('官网首页布局优化'))
+    await generateSessionTitle({ ...BASE_PARAMS, apiEndpoint: 'https://api3.codexcn.com/v1' })
+    expect(fetchJsonMock.mock.calls[0]?.[0]).toBe('https://api3.codexcn.com/v1/chat/completions')
+
+    fetchJsonMock.mockResolvedValueOnce(okCompletion('官网首页布局优化'))
+    await generateSessionTitle({
+      ...BASE_PARAMS,
+      apiEndpoint: 'https://gw.example.com/v1/chat/completions',
+    })
+    expect(fetchJsonMock.mock.calls[1]?.[0]).toBe('https://gw.example.com/v1/chat/completions')
+  })
+
+  it('渠道开启「完整 URL」时原样请求，不补 /v1', async () => {
+    fetchJsonMock.mockResolvedValueOnce(okCompletion('官网首页布局优化'))
+    await generateSessionTitle({
+      ...BASE_PARAMS,
+      apiEndpoint: 'https://gw.example.com/api/coding/v3/chat/completions',
+      apiEndpointFullUrl: true,
+    })
+    expect(fetchJsonMock.mock.calls[0]?.[0]).toBe(
+      'https://gw.example.com/api/coding/v3/chat/completions',
+    )
+  })
+
+  it('未配置端点回落官方默认地址', async () => {
+    fetchJsonMock.mockResolvedValueOnce(okCompletion('官网首页布局优化'))
+    await generateSessionTitle({ ...BASE_PARAMS, apiEndpoint: undefined })
+    expect(fetchJsonMock.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/chat/completions')
+  })
+})

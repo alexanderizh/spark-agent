@@ -5969,6 +5969,7 @@ export class SessionService {
               apiKind: config.codexApiKind ?? 'responses',
               apiKey,
               ...(config.apiEndpoint !== undefined ? { apiEndpoint: config.apiEndpoint } : {}),
+              apiEndpointFullUrl: config.apiEndpointFullUrl === true,
             }),
           }
         : {}),
@@ -11114,6 +11115,7 @@ export class SessionService {
       apiKey,
       codexApiKind: providerConfig.codexApiKind,
       apiEndpoint: providerConfig.apiEndpoint,
+      apiEndpointFullUrl: providerConfig.apiEndpointFullUrl,
     })
     const { isCodexMember } = memberProfile
     const effectiveMemberMode = memberProfile.permissionMode

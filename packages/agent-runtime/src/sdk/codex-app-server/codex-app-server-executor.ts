@@ -5,6 +5,7 @@ import {
   createLogger,
   estimateTokensBounded,
   resolveModelContextWindow,
+  resolveOpenAiBaseUrl,
   resolveSoftContextLimit,
   resolveSoftContextLimitForWindow,
 } from '@spark/shared'
@@ -1489,7 +1490,8 @@ function buildAppServerEnv(config: SDKExecutorConfig, pathDirs: string[]): Recor
   return env
 }
 
-function buildAppServerThreadParams(
+/** 构建 thread/start 的参数与 config 覆盖；导出供单测锁定 openai_base_url 归一化。 */
+export function buildAppServerThreadParams(
   config: SDKExecutorConfig,
   skillIsolation: CodexSkillIsolation,
 ): AppServerThreadParamsBase {
@@ -1512,8 +1514,14 @@ function buildAppServerThreadParams(
     ...buildCodexSkillConfigOverride(skillIsolation),
     sandbox_workspace_write: sandboxWorkspaceWrite,
     web_search: config.webSearchMode ?? (config.webSearchEnabled === true ? 'live' : 'disabled'),
+    // Codex 在 openai_base_url 后自行追加 /responses（或 /chat/completions）：
+    // 经共享规则归一化，裸根地址补 /v1，避免拼成 …/responses → 404。
     ...(config.apiEndpoint != null && config.apiEndpoint.trim().length > 0
-      ? { openai_base_url: config.apiEndpoint.trim().replace(/\/+$/, '') }
+      ? {
+          openai_base_url: resolveOpenAiBaseUrl(config.apiEndpoint, {
+            ...(config.apiEndpointFullUrl === true ? { fullUrl: true } : {}),
+          }),
+        }
       : {}),
   }
   return {
