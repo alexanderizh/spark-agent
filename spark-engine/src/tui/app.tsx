@@ -49,7 +49,12 @@ import { liveTail } from './live-tail.js'
 import { selectPaneTail, textRowCount } from './pane-tail.js'
 import { helpDetail } from './slash-commands.js'
 import type { ModelRuntimeController } from './use-model-runtime.js'
-import { contextStatsLine, projectTranscript, type ActiveToolProjection, type TranscriptRow } from './projection.js'
+import {
+  contextStatsLine,
+  projectTranscript,
+  type ActiveToolProjection,
+  type TranscriptRow,
+} from './projection.js'
 import {
   describeUpdateOutcome,
   type SparkUpdateRunner,
@@ -61,6 +66,13 @@ import {
   type TerminalCapabilities,
   type TuiTheme,
 } from './theme.js'
+
+export interface TuiLifecycleState {
+  readonly session: AgentSession
+  readonly model?: string
+  readonly permissionMode: PermissionMode
+  readonly reasoningEffort: ReasoningEffort
+}
 
 export interface SparkTuiAppProps {
   readonly initialSession: AgentSession
@@ -108,6 +120,10 @@ export interface SparkTuiAppProps {
   readonly resumePicker?: boolean
   /** Clipboard/file image intake for the input editor. */
   readonly imageInput?: ImageInputSeam
+  /** Optional host lifecycle observer; absent in static embeds. */
+  readonly onLifecycleChanged?: (state: TuiLifecycleState) => void
+  /** Optional live event observer; host failures must stay isolated. */
+  readonly onAgentEvent?: (event: AgentEvent) => void
 }
 
 interface NoticeState {
@@ -321,26 +337,47 @@ export function SparkTuiApp(props: SparkTuiAppProps): ReactElement {
     [props.persistPreferences],
   )
 
-  const appendEvent = useCallback((event: AgentEvent) => {
-    setEvents((current) =>
-      current.some((candidate) => candidate.seq === event.seq) ? current : [...current, event],
-    )
-    if (
-      event.type === 'assistant.completed' ||
-      event.type === 'turn.completed' ||
-      event.type === 'turn.cancelled' ||
-      event.type === 'turn.failed'
-    ) {
-      setLiveText('')
-      setLiveThinking('')
-      setRetrying(undefined)
-    }
-  }, [])
+  const appendEvent = useCallback(
+    (event: AgentEvent) => {
+      try {
+        props.onAgentEvent?.(event)
+      } catch {
+        // Host observers must not affect the turn event stream.
+      }
+      setEvents((current) =>
+        current.some((candidate) => candidate.seq === event.seq) ? current : [...current, event],
+      )
+      if (
+        event.type === 'assistant.completed' ||
+        event.type === 'turn.completed' ||
+        event.type === 'turn.cancelled' ||
+        event.type === 'turn.failed'
+      ) {
+        setLiveText('')
+        setLiveThinking('')
+        setRetrying(undefined)
+      }
+    },
+    [props.onAgentEvent],
+  )
 
   const modelRuntime = props.modelRuntime
   const effectiveModel = modelRuntime?.model ?? props.model
   const visibleModelName = displayModelName(effectiveModel, modelRuntime?.catalog)
   const pickerOpen = modelRuntime?.open === true
+
+  useEffect(() => {
+    try {
+      props.onLifecycleChanged?.({
+        session,
+        ...(effectiveModel === undefined ? {} : { model: effectiveModel }),
+        permissionMode,
+        reasoningEffort,
+      })
+    } catch {
+      // Host observers must not affect the TUI.
+    }
+  }, [effectiveModel, permissionMode, props.onLifecycleChanged, reasoningEffort, session])
 
   const handleDelta = useCallback((delta: LlmDelta) => {
     if (delta.type === 'retry') {
@@ -757,11 +794,8 @@ export function SparkTuiApp(props: SparkTuiAppProps): ReactElement {
   const toolsRows =
     activeTools.length === 0
       ? 0
-      : 1 +
-        visibleToolCount * ACTIVE_TOOL_ROWS +
-        (activeTools.length > visibleToolCount ? 1 : 0)
-  const blockOverhead =
-    (showThinking && liveThinking !== '' ? 2 : 0) + (liveText !== '' ? 2 : 0)
+      : 1 + visibleToolCount * ACTIVE_TOOL_ROWS + (activeTools.length > visibleToolCount ? 1 : 0)
+  const blockOverhead = (showThinking && liveThinking !== '' ? 2 : 0) + (liveText !== '' ? 2 : 0)
   const liveBudget =
     capabilities.height === undefined
       ? undefined
@@ -833,9 +867,7 @@ export function SparkTuiApp(props: SparkTuiAppProps): ReactElement {
     noticeRows +
     (updateRunning ? 1 : 0) // update-check line
   const tailBudget =
-    paneBudget === undefined || overlayOpen
-      ? 0
-      : Math.max(0, paneBudget - paneUsedRows)
+    paneBudget === undefined || overlayOpen ? 0 : Math.max(0, paneBudget - paneUsedRows)
   const settledRows = showThinking
     ? projection.settled
     : projection.settled.filter((row) => row.kind !== 'thinking')
@@ -1022,7 +1054,10 @@ export function SparkTuiApp(props: SparkTuiAppProps): ReactElement {
               ? LIVE_NOTICE_ROWS
               : capabilities.height === undefined
                 ? undefined
-                : Math.max(LIVE_NOTICE_ROWS, paneBudget ?? capabilities.height - 1 - LIVE_CHROME_ROWS)
+                : Math.max(
+                    LIVE_NOTICE_ROWS,
+                    paneBudget ?? capabilities.height - 1 - LIVE_CHROME_ROWS,
+                  )
             const clipped =
               maxRows === undefined
                 ? { text: notice.text, omittedRows: 0 }

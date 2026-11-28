@@ -18,7 +18,7 @@ import { extractAndSaveMemories } from '../memory/extraction.js'
 import { FileMemoryStore } from '../memory/store.js'
 import { createRuntimeLogger } from '../observability/logger.js'
 import type { ReasoningEffort } from '../llm/types.js'
-import { SparkTuiApp } from './app.js'
+import { SparkTuiApp, type TuiLifecycleState } from './app.js'
 import { useModelRuntime } from './use-model-runtime.js'
 import { detectTerminalCapabilities } from './theme.js'
 import type { SparkUpdateRunner } from './update-runner.js'
@@ -59,6 +59,10 @@ export interface RunTuiOptions {
    * default reads the OS clipboard through the platform tool.
    */
   readonly imageInput?: ImageInputSeam | undefined
+  /** Optional host lifecycle observer (CLI integrations); absent in static embeds. */
+  readonly onLifecycleChanged?: (state: TuiLifecycleState) => void
+  /** Optional live event observer; host failures must stay isolated. */
+  readonly onAgentEvent?: (event: AgentEvent) => void
 }
 
 export async function runTui(options: RunTuiOptions): Promise<void> {
@@ -224,6 +228,10 @@ async function runTuiWithEnv(options: RunTuiOptions, context: TuiRunContext): Pr
       onModelChanged={(model) => {
         currentModel = model
       }}
+      {...(options.onLifecycleChanged === undefined
+        ? {}
+        : { onLifecycleChanged: options.onLifecycleChanged })}
+      {...(options.onAgentEvent === undefined ? {} : { onAgentEvent: options.onAgentEvent })}
       {...(onTurnCompleted === undefined ? {} : { onTurnCompleted })}
       {...(getContextReport === undefined ? {} : { getContextReport })}
       stdout={stdout}
@@ -256,6 +264,8 @@ interface SparkTuiRootProps {
   readonly cwd?: string | undefined
   readonly imageInput?: ImageInputSeam | undefined
   readonly onModelChanged: (model: string | undefined) => void
+  readonly onLifecycleChanged?: (state: TuiLifecycleState) => void
+  readonly onAgentEvent?: (event: AgentEvent) => void
   readonly onTurnCompleted?: (session: AgentSession) => Promise<void>
   readonly getContextReport?: (events: readonly AgentEvent[]) => Promise<ContextReportPayload>
   readonly stdout: NodeJS.WriteStream
@@ -295,6 +305,10 @@ function SparkTuiRoot(props: SparkTuiRootProps): React.ReactElement {
       {...(props.imageInput === undefined ? {} : { imageInput: props.imageInput })}
       modelRuntime={modelRuntime}
       getModelBudget={() => props.switchable.getModelBudget()}
+      {...(props.onLifecycleChanged === undefined
+        ? {}
+        : { onLifecycleChanged: props.onLifecycleChanged })}
+      {...(props.onAgentEvent === undefined ? {} : { onAgentEvent: props.onAgentEvent })}
       {...(props.onTurnCompleted === undefined ? {} : { onTurnCompleted: props.onTurnCompleted })}
       {...(props.getContextReport === undefined
         ? {}

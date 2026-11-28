@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **Spark CLI 支持作为 HERDR 第三方 Agent 接入**：在 HERDR pane 中运行 `spark` 时自动上报 `idle / working / blocked`，同步会话、模型、权限与推理档位，并在 HERDR 重启后通过 `spark --resume ...` 恢复同一会话；非 HERDR 环境零操作，上报失败不影响主流程。接入步骤与 PATH 排查见 `spark-engine/README.md#herdr-integration`。
+
 ## [0.15.35] - 2026-11-26
 
 ### 新增

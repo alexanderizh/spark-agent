@@ -277,6 +277,8 @@ spark update --allow-prerelease  # 允许预发布版本
 
 安装或更新后运行 `spark --version` 与 `spark doctor` 验证环境。
 
+**HERDR 终端托管**：安装包含 HERDR 支持的 Spark CLI 后，在 HERDR pane 中直接运行 `spark` 即可自动接入，无需修改 HERDR 或安装插件。Spark 会自动上报 `idle / working / blocked`，并在 HERDR 重启后恢复同一会话。前提是 `spark` 命令位于 pane 的 PATH；完整步骤与排查见 [spark-engine HERDR 接入说明](spark-engine/README.md#herdr-integration)。
+
 首次启动会在选择器里选一次模型，之后选择会写入 `~/.spark/config.toml`（`[agent].model`）自动复用，不再每次询问；切换用 `/model` 或 `spark --model <route-id>`（仅当次生效）。
 
 **会话管理**：会话按目录持久化在 `~/.spark/projects/` 下，可随时恢复：

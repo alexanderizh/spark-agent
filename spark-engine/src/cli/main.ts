@@ -32,6 +32,7 @@ import { executeMemoryCommand } from './memory-command.js'
 import { executePlanCommand } from './plan-command.js'
 import { executeSkillsCommand } from './skills-command.js'
 import { executeTodoCommand } from './todo-command.js'
+import { createHerdrReporter, type HerdrReporterContext } from './herdr-reporter.js'
 import { JsonlSessionStore, shortSessionId } from '../events/ledger.js'
 import type { AgentEvent } from '../events/schema.js'
 import type { LlmDelta, ReasoningEffort } from '../llm/types.js'
@@ -483,18 +484,35 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       process.stderr.write(`${terminalSafe(message(error))}\n`)
       return 2
     }
-    await runTui({
-      cwd: process.cwd(),
-      version: await runningVersion(),
-      updateRunner: createTuiUpdateRunner(),
-      permissionMode: resolvedOptions.permissionMode,
-      permissionModeExplicit: options.permissionModeExplicit,
-      ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
-      ...(options.resume === '' ? { resumePicker: true } : {}),
-      reasoningEffort: resolvedOptions.reasoningEffort,
-      engineSettings,
-      ...(runtime ? { llm: runtime.service, model: runtime.modelId } : { startupError }),
-    })
+    const herdrReporter = createHerdrReporter()
+    try {
+      await runTui({
+        cwd: process.cwd(),
+        version: await runningVersion(),
+        updateRunner: createTuiUpdateRunner(),
+        permissionMode: resolvedOptions.permissionMode,
+        permissionModeExplicit: options.permissionModeExplicit,
+        ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+        ...(options.resume === '' ? { resumePicker: true } : {}),
+        reasoningEffort: resolvedOptions.reasoningEffort,
+        engineSettings,
+        ...(runtime ? { llm: runtime.service, model: runtime.modelId } : { startupError }),
+        onLifecycleChanged: ({ session, model, permissionMode, reasoningEffort }) => {
+          const context: HerdrReporterContext = {
+            sessionId: session.sessionId,
+            ...(model === undefined ? {} : { model }),
+            permissionMode,
+            reasoningEffort,
+          }
+          herdrReporter.updateContext(context)
+        },
+        onAgentEvent: (event) => {
+          herdrReporter.handleEvent(event)
+        },
+      })
+    } finally {
+      herdrReporter.release()
+    }
     const notice = await Promise.race([
       noticePromise,
       new Promise<undefined>((resolveNotice) => {

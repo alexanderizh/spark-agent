@@ -68,6 +68,62 @@ Source precedence for where updates come from: `--base/--target` flags > `SPARK_
 
 Interactive TUI sessions print a one-line notice on stderr when a newer release exists. The notice checks at most once per day (cached in `~/.spark/update-check.json`), is skipped entirely for `--json`/`--plain`/piped/CI runs, and is disabled with `SPARK_UPDATE_CHECK=0` or `[update] enabled = false`. An unreachable release host never blocks startup or turns.
 
+## HERDR integration
+
+Spark can run as a self-reported agent inside [HERDR](https://github.com/herdrdev/herdr), a terminal-native agent multiplexer. The integration uses HERDR's public third-party agent protocol; it does not require a HERDR fork, plugin, or pull request, and HERDR is not a Spark dependency.
+
+### Requirements
+
+- A Spark CLI release that includes HERDR reporting.
+- HERDR 0.9.2 or newer for session restoration.
+- The `spark` command on the PATH used by the HERDR pane. Verify with `spark --version` and `spark doctor`; on Windows, `spark install` can create the `~/.spark/bin` launcher.
+
+### Connect Spark to HERDR
+
+1. Install or update Spark CLI:
+
+   ```bash
+   spark update
+   spark --version
+   ```
+
+2. Start HERDR:
+
+   ```bash
+   herdr
+   # or a named session
+   herdr --session work
+   ```
+
+3. In a HERDR pane, start Spark normally:
+
+   ```bash
+   spark
+   ```
+
+No additional Spark or HERDR configuration is required. Spark detects the HERDR pane environment automatically and reports:
+
+- `idle` when the session can accept input;
+- `working` while a turn is running;
+- `blocked` while a permission decision is required.
+
+HERDR also receives a restoration command containing the current session, model, permission mode, and reasoning effort. After a HERDR server restart, the same pane can reopen the same Spark session with `spark --resume ...`. A session must have completed at least one turn before it is persisted for restoration.
+
+Outside HERDR, the integration is inactive and adds no reporting traffic. Reporting is best-effort: transport failures never fail a Spark turn.
+
+### Verify and troubleshoot
+
+```bash
+herdr agent list                 # should show spark and its current state
+spark doctor                     # verify the spark executable resolved on PATH
+```
+
+If HERDR restores a pane but reports that `spark` was not found, the restored shell does not see the Spark launcher on PATH. Reopen the shell after installing Spark, or add the directory printed by `spark install` to PATH.
+
+HERDR 0.9.5 does not accept `herdr agent prompt` for custom self-reported agents. Typing directly into the Spark pane works normally; CLI automation should use `herdr pane send-text` followed by `herdr pane send-keys <pane-id> enter` instead.
+
+The Spark desktop application is unaffected. This integration applies only to the standalone `spark` CLI/TUI.
+
 ## Uninstalling spark
 
 ```bash
