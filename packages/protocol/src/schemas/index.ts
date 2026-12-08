@@ -1733,6 +1733,14 @@ export const IpcSchemaRegistry = {
     suggestedFileName: z.string().min(1).max(220).optional(),
     defaultDirectory: z.string().max(2000).optional(),
   }),
+  'canvas:asset:import-remote-image': z.object({
+    url: z.string().url().max(4096),
+    projectId: z.string().min(1).max(200),
+    projectRootPath: z.string().max(2000).nullable().optional(),
+    suggestedBaseName: z.string().min(1).max(160).optional(),
+    maxBytes: z.number().int().positive().max(100_000_000).optional(),
+    timeoutMs: z.number().int().positive().max(120_000).optional(),
+  }),
   'canvas:asset:download-batch': z.object({
     items: z
       .array(

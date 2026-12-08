@@ -1670,24 +1670,16 @@ const tools: CanvasToolDescriptor[] = [
         })
         filePath = saved.filePath
       } else if (/^https?:\/\//.test(input.source)) {
-        // 远程 URL：让前端下载为 dataURL 再落盘
-        const res = await fetch(input.source)
-        const blob = await res.blob()
-        mimeType = blob.type || mimeType
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(String(reader.result))
-          reader.onerror = () => reject(reader.error ?? new Error(translate('canvasTools.t199')))
-          reader.readAsDataURL(blob)
-        })
-        const saved = await window.spark.invoke('file:save-pasted-image', {
-          dataUrl,
-          mimeType,
-          suggestedBaseName: input.title ?? 'agent-image',
-          storageScope: 'canvas',
+        // 远程 URL 走主进程下载并落盘：渲染端直接 fetch 会被 CSP 的 connect-src 拦截。
+        // 主进程只放行公网 http(s) 地址，并限制体积 / 超时、按文件头校验图片类型。
+        const imported = await window.spark.invoke('canvas:asset:import-remote-image', {
+          url: input.source,
+          projectId: snap.project.id,
           ...(snap.project.rootPath ? { projectRootPath: snap.project.rootPath } : {}),
+          suggestedBaseName: input.title ?? 'web-image',
         })
-        filePath = saved.filePath
+        filePath = imported.filePath
+        mimeType = imported.mimeType
       }
 
       // 用 File 接口包一下（createImageNode 需要）

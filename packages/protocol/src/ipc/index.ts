@@ -7588,6 +7588,30 @@ export interface CanvasAssetDownloadResponse {
   error?: string
 }
 
+/**
+ * 把一张公网图片下载进画布项目（Agent 入库网图用）。
+ * 渲染端 CSP 不允许直接 fetch 外网，下载统一走主进程，并在此收口 SSRF / 体积 / 类型校验。
+ */
+export interface CanvasAssetImportRemoteImageRequest {
+  url: string
+  projectId: string
+  projectRootPath?: string | null
+  suggestedBaseName?: string
+  /** 下载体积上限（字节），默认 20MB */
+  maxBytes?: number
+  /** 下载超时（毫秒），默认 20000 */
+  timeoutMs?: number
+}
+
+export interface CanvasAssetImportRemoteImageResponse {
+  filePath: string
+  fileName: string
+  relativePath: string
+  /** 按文件头识别出的图片类型 */
+  mimeType: string
+  bytes: number
+}
+
 export interface CanvasAssetDownloadBatchItem {
   sourcePath?: string
   sourceUrl?: string
@@ -8380,6 +8404,10 @@ export interface IpcChannelMap
     CanvasAssetCopyToProjectResponse,
   ]
   'canvas:asset:download': [CanvasAssetDownloadRequest, CanvasAssetDownloadResponse]
+  'canvas:asset:import-remote-image': [
+    CanvasAssetImportRemoteImageRequest,
+    CanvasAssetImportRemoteImageResponse,
+  ]
   'canvas:asset:download-batch': [CanvasAssetDownloadBatchRequest, CanvasAssetDownloadBatchResponse]
   'canvas:project:export-package': [
     CanvasProjectExportPackageRequest,

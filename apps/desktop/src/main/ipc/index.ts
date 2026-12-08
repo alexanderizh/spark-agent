@@ -328,6 +328,7 @@ import type {
 import { getFileWatcherService } from '../services/FileWatcherService.js'
 import { isSafeFilePathAllowed, toSafeFileUrl } from '../services/SafeFileProtocol.js'
 import { writeFileAtomic } from '../services/atomicFileWrite.js'
+import { downloadCanvasRemoteImage } from '../services/canvasRemoteImageImport.js'
 import { isPathStrictlyInsideRoot } from '../services/CanvasProjectPath.js'
 import {
   preserveCanvasProjectPrompts,
@@ -7651,6 +7652,24 @@ export function registerAllIpcHandlers(): void {
       ...(req.suggestedBaseName !== undefined ? { suggestedBaseName: req.suggestedBaseName } : {}),
       ...(req.type !== undefined ? { type: req.type } : {}),
     })
+  })
+
+  // Agent 入库网图：下载在主进程完成（渲染端 CSP 不允许直接 fetch 外网），落盘与粘贴图片同一条链路
+  typedIpcHandle('canvas:asset:import-remote-image', async (req) => {
+    const downloaded = await downloadCanvasRemoteImage({
+      url: req.url,
+      ...(req.maxBytes !== undefined ? { maxBytes: req.maxBytes } : {}),
+      ...(req.timeoutMs !== undefined ? { timeoutMs: req.timeoutMs } : {}),
+    })
+    const written = await writeCanvasAssetDataUrl({
+      projectId: req.projectId,
+      projectRootPath: req.projectRootPath ?? null,
+      dataUrl: `data:${downloaded.mimeType};base64,${downloaded.buffer.toString('base64')}`,
+      mimeType: downloaded.mimeType,
+      suggestedBaseName: req.suggestedBaseName ?? 'web-image',
+      type: 'image',
+    })
+    return { ...written, mimeType: downloaded.mimeType, bytes: downloaded.buffer.length }
   })
 
   typedIpcHandle('canvas:asset:copy-to-project', async (req) => {
