@@ -5943,11 +5943,21 @@ export const canvasApi = {
       }),
       retryPresetTargetId,
     )
+    // 默认按节点当前配置重试：提示词取节点上保存的当前值（用户改完词点重试，用的应是
+    // 新词），节点没存过再回落到被重试的那次任务；空串表示用户主动清空，同样生效。
+    const retryPrompt =
+      useCurrentRuntime && node.data.prompt != null
+        ? node.data.prompt
+        : (oldTask.prompt ?? '')
+    const retryNegativePrompt =
+      useCurrentRuntime && node.data.negativePrompt != null
+        ? node.data.negativePrompt
+        : oldTask.negativePrompt
     const request: CreateCanvasTaskRequest & { inputFiles?: CanvasMediaTaskInputFile[] } = {
       boardId: node.boardId,
       operation: retryOperation,
-      prompt: oldTask.prompt ?? '',
-      ...(oldTask.negativePrompt ? { negativePrompt: oldTask.negativePrompt } : {}),
+      prompt: retryPrompt,
+      ...(retryNegativePrompt ? { negativePrompt: retryNegativePrompt } : {}),
       inputNodeIds: oldTask.inputNodeIds,
       ...(oldTask.inputAssetIds.length > 0 ? { inputAssetIds: oldTask.inputAssetIds } : {}),
       ...(retryInputFiles.length > 0 ? { inputFiles: retryInputFiles } : {}),
