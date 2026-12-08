@@ -311,6 +311,10 @@ export const CANVAS_FILM_ASSET_RESOURCE = {
     'canvasFilmAsset.tpl62Desc': " 台词：{{text}}",
     'canvasFilmAsset.tpl63Desc': "导入 {{count}} 个分镜",
     'canvasFilmAsset.tpl66Desc': "已设为 {{count}} 张关键帧",
+    'canvasFilmAsset.t243': "删除分镜片段",
+    'canvasFilmAsset.tpl67Desc': "确认删除第 {{index}} 段？片段的画面描述与对白会移除，已生成的关键帧/视频节点会保留但不再关联该片段。",
+    'canvasFilmAsset.t244': "删除分镜分组",
+    'canvasFilmAsset.tpl68Desc': "确认删除分镜分组「{{title}}」？组内 {{count}} 个片段会一并移除，已生成的关键帧/视频节点会保留但不再关联该分组。",
   },
   en: {
     'canvasFilmAsset.t1': "Manuscript",
@@ -618,5 +622,9 @@ export const CANVAS_FILM_ASSET_RESOURCE = {
     'canvasFilmAsset.tpl62Desc': " Dialogue: {{text}}",
     'canvasFilmAsset.tpl63Desc': "Import {{count}} shots",
     'canvasFilmAsset.tpl66Desc': "Set {{count}} keyframes",
+    'canvasFilmAsset.t243': "Delete shot segment",
+    'canvasFilmAsset.tpl67Desc': "Delete segment {{index}}? Description and dialogue are removed; linked nodes stay, unlinked.",
+    'canvasFilmAsset.t244': "Delete shot group",
+    'canvasFilmAsset.tpl68Desc': "Delete group \"{{title}}\"? Its {{count}} shots are removed; generated keyframe/video nodes stay, unlinked.",
   },
 } as const

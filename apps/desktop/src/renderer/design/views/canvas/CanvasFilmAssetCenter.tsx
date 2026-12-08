@@ -62,6 +62,8 @@ import { parseShotTable, type ParsedShotRow } from './canvasShotTableParse'
 import { storyboardRowToSegmentDraft } from './canvasStoryboardMaterialization'
 import { DEFAULT_MAX_CLIP_SEC } from './canvasAgentPromptPresets'
 import { resolveCanvasAssetFocusNodeIds } from './canvasAssetFocus'
+import { buildFilmAssetUsageMap } from './canvasFilmAssetUsage'
+import { confirmDeleteShotGroup, confirmDeleteShotSegment } from './canvasShotDeleteConfirm'
 import {
   buildEdlMarkdown,
   buildTimeline,
@@ -377,37 +379,10 @@ function AssetListTab({
     setVisibleCount(ASSET_PAGE_SIZE)
   }, [kind, query, tagFilterKey, sortBy])
 
-  const usageMap = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const node of snapshot.nodes) {
-      if (node.assetId) map.set(node.assetId, (map.get(node.assetId) ?? 0) + 1)
-    }
-    // 分镜引用
-    const film = snapshot.project.metadata?.['film']
-    if (film && typeof film === 'object') {
-      const groups = (film as Record<string, unknown>)['shotGroups']
-      if (Array.isArray(groups)) {
-        for (const group of groups) {
-          if (!group || typeof group !== 'object') continue
-          const segments = (group as Record<string, unknown>)['segments']
-          if (!Array.isArray(segments)) continue
-          for (const seg of segments) {
-            if (!seg || typeof seg !== 'object') continue
-            const s = seg as Record<string, unknown>
-            const bump = (id: unknown) => {
-              if (typeof id !== 'string') return
-              map.set(id, (map.get(id) ?? 0) + 1)
-            }
-            if (Array.isArray(s['characterAssetIds']))
-              for (const id of s['characterAssetIds']) bump(id)
-            if (typeof s['sceneAssetId'] === 'string') bump(s['sceneAssetId'])
-            if (Array.isArray(s['propAssetIds'])) for (const id of s['propAssetIds']) bump(id)
-          }
-        }
-      }
-    }
-    return map
-  }, [snapshot.nodes, snapshot.project.metadata])
+  const usageMap = useMemo(
+    () => buildFilmAssetUsageMap(snapshot.nodes, snapshot.project.metadata),
+    [snapshot.nodes, snapshot.project.metadata],
+  )
 
   const allTags = useMemo(() => {
     const set = new Set<string>()
@@ -2724,7 +2699,8 @@ function ShotGroupTab({
                     icon={<Icons.Trash size={12} />}
                     onClick={(e) => {
                       e.stopPropagation()
-                      void handlers.deleteShotGroup(group.id)
+                      // 整组删除会移除组内全部片段，必须二次确认。
+                      confirmDeleteShotGroup(group, () => handlers.deleteShotGroup(group.id))
                     }}
                   />
                 </div>
@@ -3298,7 +3274,11 @@ function ShotSegmentEditor({
                     type="text"
                     danger
                     icon={<Icons.Trash size={13} />}
-                    onClick={() => void handlers.deleteShotSegment(group.id, segment.id)}
+                    onClick={() =>
+                      confirmDeleteShotSegment(segment, () =>
+                        handlers.deleteShotSegment(group.id, segment.id),
+                      )
+                    }
                   />
                 </div>
               </div>

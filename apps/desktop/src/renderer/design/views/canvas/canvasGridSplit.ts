@@ -9,6 +9,18 @@ export type CanvasGridCell = {
   height: number
 }
 
+/**
+ * 宫格切分的源图地址。
+ *
+ * 切出来的每格都直接从这张源图裁切，所以必须优先用原图；缩略图只在没有原图时兜底，
+ * 否则节点带缩略图时会切出一组低清小图。
+ */
+export function resolveGridSplitSourceUrl(
+  data: { url?: string | null; thumbnailUrl?: string | null } | null | undefined,
+): string {
+  return data?.url ?? data?.thumbnailUrl ?? ''
+}
+
 export function gridCellKey(row: number, col: number): string {
   return `${row}:${col}`
 }

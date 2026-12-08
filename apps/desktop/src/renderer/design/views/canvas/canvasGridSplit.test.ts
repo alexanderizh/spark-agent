@@ -1,7 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { buildGridCells, gridCellKey, gridCellLabel } from './canvasGridSplit'
+import {
+  buildGridCells,
+  gridCellKey,
+  gridCellLabel,
+  resolveGridSplitSourceUrl,
+} from './canvasGridSplit'
 
 describe('canvasGridSplit', () => {
+  it('切图源图优先取原图，缩略图只作兜底', () => {
+    // 节点同时有原图和缩略图时必须用原图，否则切出来的是低清小图。
+    expect(resolveGridSplitSourceUrl({ url: 'safe-file:///a.png', thumbnailUrl: 'thumb:a' })).toBe(
+      'safe-file:///a.png',
+    )
+    expect(resolveGridSplitSourceUrl({ thumbnailUrl: 'thumb:a' })).toBe('thumb:a')
+    expect(resolveGridSplitSourceUrl({ url: null, thumbnailUrl: 'thumb:a' })).toBe('thumb:a')
+    expect(resolveGridSplitSourceUrl({})).toBe('')
+    expect(resolveGridSplitSourceUrl(undefined)).toBe('')
+  })
+
   it('生成稳定的格子 key 与 label', () => {
     expect(gridCellKey(1, 2)).toBe('1:2')
     expect(gridCellLabel(1, 2)).toBe('2-3')

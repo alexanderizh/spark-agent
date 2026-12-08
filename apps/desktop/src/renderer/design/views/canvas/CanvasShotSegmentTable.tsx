@@ -10,6 +10,7 @@ import {
 import { Table, Tag, Tooltip, type TableProps } from 'antd'
 import { Button } from '@lobehub/ui'
 import { Icons } from '../../Icons'
+import { confirmDeleteShotSegment } from './canvasShotDeleteConfirm'
 import type { ShotGroup, ShotSegment } from './canvasFilmAssets'
 import type { CanvasAsset } from './canvas.types'
 import { resolveSegmentDuration } from './canvasShotSplit'
@@ -344,7 +345,12 @@ export function ShotSegmentTable({
             type="text"
             danger
             icon={<Icons.Trash size={13} />}
-            onClick={() => void handlers.deleteShotSegment(group.id, row.segment.id)}
+            onClick={() =>
+              // 删除片段不可撤销且会让已回链的节点失去关联，必须二次确认（与卡片视图共用）。
+              confirmDeleteShotSegment(row.segment, () =>
+                handlers.deleteShotSegment(group.id, row.segment.id),
+              )
+            }
           />
         </div>
       ),

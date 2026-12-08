@@ -4718,8 +4718,10 @@ export const canvasApi = {
     const target = db.nodes.find(
       (node) => node.id === input.targetNodeId && node.projectId === projectId && !node.hidden,
     )
-    const board = db.boards.find((item) => item.projectId === projectId)
-    if (!source || !target || !board) return this.openSnapshot(projectId)
+    // 以源节点所在画板为准：历史多画板数据的节点未必在项目首个画板上，
+    // 取错画板会让连线在按画板过滤的视图里静默消失。
+    const boardId = source?.boardId || target?.boardId
+    if (!source || !target || !boardId) return this.openSnapshot(projectId)
 
     const edgeType: CanvasEdge['type'] = input.type ?? inferCanvasConnectionType(source, target)
     const duplicate = db.edges.some(
@@ -4741,7 +4743,7 @@ export const canvasApi = {
     const edge: CanvasEdge = {
       id: uid('canvas_edge'),
       projectId,
-      boardId: board.id,
+      boardId,
       userId: USER_ID,
       sourceNodeId: source.id,
       targetNodeId: target.id,

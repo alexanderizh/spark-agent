@@ -2148,7 +2148,13 @@ function CanvasStageInner({
     (connection: Connection) => {
       pendingConnectionRef.current = null
       if (!connection.source || !connection.target) return
-      void onConnectNodes({ sourceNodeId: connection.source, targetNodeId: connection.target })
+      // 连线是 fire-and-forget：落库失败不能变成未处理的 rejection。
+      // onConnectNodes 可能同步返回 void，统一包成 Promise 再挂 catch。
+      void Promise.resolve(
+        onConnectNodes({ sourceNodeId: connection.source, targetNodeId: connection.target }),
+      ).catch((error) => {
+        logger.error('connect nodes failed', connection.source, connection.target, error)
+      })
     },
     [onConnectNodes],
   )
@@ -2184,7 +2190,9 @@ function CanvasStageInner({
       if (drop?.connect) {
         event.preventDefault()
         suppressNextPaneClickRef.current = true
-        void onConnectNodes(drop.connect)
+        void Promise.resolve(onConnectNodes(drop.connect)).catch((error) => {
+          logger.error('connect nodes by drop failed', drop.connect, error)
+        })
         return
       }
       if (drop?.droppedOnNode) return

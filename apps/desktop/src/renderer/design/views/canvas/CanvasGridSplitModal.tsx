@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { InputNumber, Modal, Tooltip, message } from 'antd'
 import { normalizeEduAssetUrl } from '@spark/shared'
 import { Icons } from '../../Icons'
-import { buildGridCells, gridCellKey, type CanvasGridCell } from './canvasGridSplit'
+import {
+  buildGridCells,
+  gridCellKey,
+  resolveGridSplitSourceUrl,
+  type CanvasGridCell,
+} from './canvasGridSplit'
 import type { CanvasNode } from './canvas.types'
 import './CanvasGridSplitModal.less'
 
@@ -57,10 +62,7 @@ export function CanvasGridSplitModal({
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null)
   const [imageElement, setImageElement] = useState<HTMLImageElement | null>(null)
 
-  const src = useMemo(
-    () => normalizeEduAssetUrl(node?.data.thumbnailUrl ?? node?.data.url ?? ''),
-    [node],
-  )
+  const src = useMemo(() => normalizeEduAssetUrl(resolveGridSplitSourceUrl(node?.data)), [node])
 
   const rows = preset === 'custom' ? customRows : (GRID_PRESETS.find((item) => item.key === preset)?.rows ?? 3)
   const cols = preset === 'custom' ? customCols : (GRID_PRESETS.find((item) => item.key === preset)?.cols ?? 3)
