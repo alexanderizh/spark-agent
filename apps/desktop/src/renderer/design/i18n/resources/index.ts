@@ -19,6 +19,7 @@ import { CANVAS_ENTITY_EXTRACT_RESOURCE } from './canvas-entity-extract'
 import { CANVAS_FILM_ASSET_RESOURCE } from './canvas-film-asset'
 import { CANVAS_IMAGE_ANNOTATION_RESOURCE } from './canvas-image-annotation'
 import { CANVAS_INLINE_AI_RESOURCE } from './canvas-inline-ai'
+import { CANVAS_INTERACTION_RESOURCE } from './canvas-interaction'
 import { CANVAS_NODE_RESOURCE } from './canvas-node'
 import { CANVAS_PROJECT_DETAIL_RESOURCE } from './canvas-project-detail'
 import { CANVAS_OPERATION_PRESET_RESOURCE } from './canvas-operation-preset'
@@ -78,6 +79,7 @@ export const MODULE_RESOURCES: readonly I18nResource[] = [
   CANVAS_FILM_ASSET_RESOURCE,
   CANVAS_IMAGE_ANNOTATION_RESOURCE,
   CANVAS_INLINE_AI_RESOURCE,
+  CANVAS_INTERACTION_RESOURCE,
   CANVAS_NODE_RESOURCE,
   CANVAS_PROJECT_DETAIL_RESOURCE,
   CANVAS_OPERATION_PRESET_RESOURCE,

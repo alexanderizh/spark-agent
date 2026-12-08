@@ -121,6 +121,7 @@ import {
   requestCanvasTaskRuntimeCancel,
 } from './canvasTaskSupersede'
 import { withCanvasNodeRunLock } from './canvasNodeRunLock'
+import { rejectCanvasConnection, validateCanvasConnection } from './canvasConnectionRules'
 import type { CanvasBoardRestoreSnapshot } from './canvasHistoryEntry'
 import {
   applyShotSegmentSplit,
@@ -4797,6 +4798,14 @@ export const canvasApi = {
         edge.type === edgeType,
     )
     if (duplicate) return this.openSnapshot(projectId)
+    // 类型不兼容 / 成环：硬拒绝并说明原因。UI、Agent 的 canvas_connect_nodes 与批量运行
+    // 都走这里，无效连线不再流到运行前校验才报错。
+    const rejected = rejectCanvasConnection(
+      validateCanvasConnection({ source, target, edgeType, edges: db.edges }),
+      source,
+      target,
+    )
+    if (rejected) throw rejected
 
     const taskId =
       edgeType === 'used_as_input'

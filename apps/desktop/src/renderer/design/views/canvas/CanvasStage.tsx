@@ -33,6 +33,8 @@ import {
   type XYPosition,
 } from '@xyflow/react'
 import { createLogger } from '@spark/shared'
+import { message } from 'antd'
+import { rejectCanvasNodeConnection } from './canvasConnectionRules'
 import { Icons } from '../../Icons'
 import { CanvasNode, type CanvasFlowNodeData } from './CanvasNode'
 import { CANVAS_EDGE_TYPE, CanvasFlowEdgeRenderer, type CanvasFlowEdgeData } from './CanvasFlowEdge'
@@ -2144,6 +2146,26 @@ function CanvasStageInner({
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [edgeContextMenu, notifyViewportChange, paneContextMenu])
 
+  // 类型不兼容 / 成环的连线：牵线过程中连线呈非法态、松手不会落库；松手时把原因告诉用户。
+  // 自连 / 隐藏 / 重复边保持原来的静默处理。
+  const describeRejectedConnection = useCallback(
+    (sourceId: string | null | undefined, targetId: string | null | undefined): string | null => {
+      if (!sourceId || !targetId || sourceId === targetId) return null
+      const source = snapshot.nodes.find((node) => node.id === sourceId)
+      const target = snapshot.nodes.find((node) => node.id === targetId)
+      if (!source || !target) return null
+      return rejectCanvasNodeConnection(source, target, snapshot.edges)?.message ?? null
+    },
+    [snapshot.nodes, snapshot.edges],
+  )
+
+  const isValidConnection = useCallback(
+    // React Flow 会把悬停中的既有连线（Edge）也传进来做校验，参数按两者的公共形状收
+    (connection: { source: string | null; target: string | null }): boolean =>
+      describeRejectedConnection(connection.source, connection.target) == null,
+    [describeRejectedConnection],
+  )
+
   const handleConnect = useCallback(
     (connection: Connection) => {
       pendingConnectionRef.current = null
@@ -2182,6 +2204,17 @@ function CanvasStageInner({
       pendingConnectionRef.current = null
       // 无论是否命中都要先结束吸附辅助（清理监听与候选反馈类名）。
       const drop = endConnectionDrag(event)
+      if (!connectionState.isValid && connectionState.toNode) {
+        // 从 source 端口牵出：起点是源、落点是目标；从 target 端口牵出则相反。
+        const fromId = connectionState.fromHandle?.nodeId
+        const fromIsSource = connectionState.fromHandle?.type === 'source'
+        const rejected = describeRejectedConnection(
+          fromIsSource ? fromId : connectionState.toNode.id,
+          fromIsSource ? connectionState.toNode.id : fromId,
+        )
+        if (rejected) message.warning(rejected)
+        return
+      }
       if (connectionState.isValid || connectionState.toNode) return
       const point = getClientPoint(event)
       if (!point) return
@@ -2562,6 +2595,7 @@ function CanvasStageInner({
           selectionOnDrag={activeTool === 'select' && nodesInitialized}
           onNodesChange={handleNodesChange}
           onConnect={handleConnect}
+          isValidConnection={isValidConnection}
           onConnectStart={handleConnectStart}
           onConnectEnd={handleConnectEnd}
           connectionLineStyle={{ strokeWidth: 3 }}

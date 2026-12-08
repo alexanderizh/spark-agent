@@ -1,5 +1,6 @@
 import type { CanvasEdge, CanvasNode } from './canvas.types'
 import { inferCanvasConnectionType } from './canvasConnectionSemantics'
+import { validateCanvasConnection } from './canvasConnectionRules'
 
 /**
  * 连线吸附辅助的纯逻辑层：
@@ -129,5 +130,8 @@ export function resolveCardDropConnection(params: {
       edge.sourceNodeId === source.id && edge.targetNodeId === target.id && edge.type === edgeType,
   )
   if (duplicate) return null
+  // 类型不兼容 / 成环：与 connectNodes 同一规则，卡片级投放不给出可连接的预检结果。
+  const verdict = validateCanvasConnection({ source, target, edgeType, edges: rules.edges })
+  if (!verdict.ok) return null
   return { sourceNodeId: source.id, targetNodeId: target.id }
 }

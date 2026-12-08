@@ -141,6 +141,7 @@ CanvasProject
 - `canvas_update_operation_config(nodeId, config, title?)`：持久化更新操作节点配置并同步关联任务，适合精确调参。
 - `canvas_patch_nodes(nodeIds, patch)`：批量改坐标、尺寸、标题、锁定、隐藏、层级。
 - `canvas_delete_nodes`、`canvas_duplicate_nodes`、`canvas_connect_nodes`。
+- `canvas_connect_nodes`：把图片连到「需要文本输入」的操作节点这类类型不兼容的连线，以及会形成循环依赖的连线，会被直接拒绝并返回原因（`ok: false` + 说明），不会落库。组节点不校验类型；`references` 引用边不校验。
 - `canvas_create_reusable_workflow_graph(name, description?, nodes)`：完整多节点流程的首选入口。`input` 支持文本、Prompt 和空图片/视频/音频占位；`operation.dependsOn` 自动生成真实连线；工具自动布局并在落图前后校验。
 - `canvas_validate_workflow_graph(nodeIds?)`：只读检查指定子图；省略 nodeIds 时使用当前选区。检查输入输出边界、操作配置、连线、类型、环路和重叠，不检查画布无关节点。
 - `canvas_create_group`、`canvas_dissolve_group`、`canvas_add_to_group`、`canvas_remove_from_group`。
