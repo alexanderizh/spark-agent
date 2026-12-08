@@ -43,6 +43,7 @@ import { TaskGraphIpcSchemaRegistry } from '../task-graph.js'
 import { DeliberationIpcSchemaRegistry } from '../deliberation.js'
 import { CrossSessionCollaborationIpcSchemaRegistry } from '../cross-session-collaboration.js'
 import { EvidenceCostIpcSchemaRegistry } from '../evidence-cost.js'
+import { VIDEO_PROCESS_OPERATIONS } from '../video-process-operations.js'
 import { ReplayIpcSchemaRegistry } from '../replay-playbook.js'
 import { SubAppIpcSchemaRegistry } from '../sub-app.js'
 import { SubAppV2IpcSchemaRegistry } from '../sub-app-v2.js'
@@ -2024,22 +2025,8 @@ export const IpcSchemaRegistry = {
     requestId: z.string().min(1).max(100),
   }),
   'video:process': z.object({
-    operation: z.enum([
-      'probe',
-      'extractKeyframes',
-      'extractFramesAtTimes',
-      'generateThumbnail',
-      'trim',
-      'concat',
-      'segment',
-      'transcode',
-      'adjustSpeed',
-      'reverse',
-      'crop',
-      'watermark',
-      'burnSubtitle',
-      'scaleCompress',
-    ]),
+    // 枚举来源唯一：video-process-operations.ts（带编译期守卫，漏登记新操作会编译失败）
+    operation: z.enum(VIDEO_PROCESS_OPERATIONS),
     input: z.string().min(1).max(4096),
     params: z.record(z.string(), z.unknown()),
     requestId: z.string().min(1).max(100),

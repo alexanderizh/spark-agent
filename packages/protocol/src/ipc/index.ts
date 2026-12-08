@@ -5626,6 +5626,11 @@ export interface VideoProcessRequest {
      * withSilentAudio / audioSampleRate 8000~192000 / audioChannels 1~8
      */
     | 'imageToVideo'
+    /**
+     * 删除导出过程中产生的中间文件（裁剪片段、图片转视频片段）。
+     * 只能删视频产物目录 / 临时目录内的文件；params: additional（其余路径，最多 100 个）。
+     */
+    | 'removeOutputs'
   /** 媒体类型；缺省 'video'。audio 模式下只允许 trim / adjustSpeed / probe / extractAudio。 */
   kind?: 'video' | 'audio'
   /** 源视频文件绝对路径 */
