@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -449,5 +449,44 @@ describe('handleVideoProcess', () => {
     expect(response.success).toBe(false)
     expect(response.error).toContain('音频模式不支持该操作')
     expect(mocks.imageToVideo).not.toHaveBeenCalled()
+  })
+
+  it('removes export intermediates that live in the video artifact or temp directory', async () => {
+    const artifactDir = join(mocks.paths.userData, '.spark-artifacts', 'media', 'video-workbench')
+    mkdirSync(artifactDir, { recursive: true })
+    const first = join(artifactDir, 'trimmed-a.mp4')
+    const second = join(mocks.paths.temp, 'still-frame-b.mp4')
+    const alreadyGone = join(artifactDir, 'already-gone.mp4')
+    writeFileSync(first, 'intermediate')
+    writeFileSync(second, 'intermediate')
+
+    const response = await handleVideoProcess({
+      operation: 'removeOutputs',
+      input: first,
+      params: { additional: [second, alreadyGone] },
+      requestId: 'cleanup-ok',
+    })
+
+    expect(response.success).toBe(true)
+    expect(response.result).toEqual({ removed: [first, second], missing: [alreadyGone] })
+    expect(existsSync(first)).toBe(false)
+    expect(existsSync(second)).toBe(false)
+  })
+
+  it('refuses to remove anything outside the artifact and temp directories', async () => {
+    const source = join(mocks.paths.userData, 'project', 'source.mp4')
+    mkdirSync(dirname(source), { recursive: true })
+    writeFileSync(source, 'user footage')
+
+    const response = await handleVideoProcess({
+      operation: 'removeOutputs',
+      input: source,
+      params: {},
+      requestId: 'cleanup-outside',
+    })
+
+    expect(response.success).toBe(false)
+    expect(response.error).toContain('Write path outside allowed artifact directory')
+    expect(existsSync(source)).toBe(true)
   })
 })

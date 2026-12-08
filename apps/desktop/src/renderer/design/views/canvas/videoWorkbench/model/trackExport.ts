@@ -1,3 +1,4 @@
+import { createLogger } from '@spark/shared'
 import type { VideoProcessRequest, VideoProcessResponse } from '@spark/protocol'
 
 import type { TrackClip, VideoProbeInfo, WorkbenchResource } from '../videoWorkbench.types'
@@ -8,6 +9,8 @@ import {
   type VideoWorkbenchProjectSettings,
   type VideoWorkbenchProjectV2,
 } from './projectTypes'
+
+const log = createLogger('canvas-track-export')
 
 export type VideoWorkbenchProcessInvoke = (
   request: VideoProcessRequest,
@@ -26,6 +29,11 @@ export interface VideoWorkbenchImageClipSpec {
 export interface VideoWorkbenchMainTrackMaterializeResult {
   /** 按轨道顺序排列、可直接交给 concat 的本地文件路径 */
   inputPaths: string[]
+  /**
+   * 本次导出新产生的中间文件（裁剪片段、图片转视频片段）。拼接完成后应清理；
+   * 只有一段时它本身就是成片，不能清理。
+   */
+  intermediatePaths: string[]
   clipCount: number
   imageClipCount: number
   imageClipSpec: VideoWorkbenchImageClipSpec | null
@@ -196,7 +204,7 @@ function resultPath(result: unknown): string {
  * - 图片片段：按参考规格转成静态视频。参考规格优先取工程源视频的探测信息，
  *   其次探测主轨上的第一个视频片段，都没有时退回工程画布设置。
  */
-export async function materializeVideoWorkbenchMainTrack(input: {
+export interface VideoWorkbenchMainTrackMaterializeInput {
   track: TrackClip[]
   resources: WorkbenchResource[]
   project: Pick<
@@ -207,7 +215,49 @@ export async function materializeVideoWorkbenchMainTrack(input: {
   invoke: VideoWorkbenchProcessInvoke
   shortId: () => string
   messages: VideoWorkbenchMainTrackMessages
-}): Promise<VideoWorkbenchMainTrackMaterializeResult> {
+}
+
+export async function materializeVideoWorkbenchMainTrack(
+  input: VideoWorkbenchMainTrackMaterializeInput,
+): Promise<VideoWorkbenchMainTrackMaterializeResult> {
+  // 本次新产生的中间文件：拼接完成后由调用方清理；中途失败时这里先清理，不在产物目录里留垃圾。
+  const intermediates: string[] = []
+  try {
+    return await materializeClips(input, intermediates)
+  } catch (error) {
+    await removeVideoWorkbenchIntermediates(input.invoke, intermediates, input.shortId)
+    throw error
+  }
+}
+
+/**
+ * 清理导出中间文件。尽力而为：清理失败只影响磁盘占用，不影响导出结果，记日志即可。
+ * 主进程只允许删除视频产物目录 / 临时目录内的文件，源素材不会被波及。
+ */
+export async function removeVideoWorkbenchIntermediates(
+  invoke: VideoWorkbenchProcessInvoke,
+  paths: readonly string[],
+  shortId: () => string,
+): Promise<void> {
+  const [first, ...rest] = paths
+  if (!first) return
+  try {
+    const result = await invoke({
+      operation: 'removeOutputs',
+      input: first,
+      params: { additional: rest },
+      requestId: shortId(),
+    })
+    if (!result.success) log.warn('remove export intermediates failed', { error: result.error })
+  } catch (error) {
+    log.warn('remove export intermediates failed', error)
+  }
+}
+
+async function materializeClips(
+  input: VideoWorkbenchMainTrackMaterializeInput,
+  intermediates: string[],
+): Promise<VideoWorkbenchMainTrackMaterializeResult> {
   const sorted = input.track.slice().sort((left, right) => left.order - right.order)
   const resourcesById = indexResourcesById(input.resources)
   const planned: PlannedClip[] = []
@@ -238,6 +288,7 @@ export async function materializeVideoWorkbenchMainTrack(input: {
       }
       clipPath = resultPath(trimResult.result)
       if (!clipPath) throw new Error(input.messages.trimNoOutput(resource.title))
+      intermediates.push(clipPath)
     }
     planned.push({ kind: 'video', path: clipPath })
   }
@@ -246,11 +297,18 @@ export async function materializeVideoWorkbenchMainTrack(input: {
     (item): item is Extract<PlannedClip, { kind: 'image' }> => item.kind === 'image',
   )
   if (planned.length === 0) {
-    return { inputPaths: [], clipCount: 0, imageClipCount: 0, imageClipSpec: null }
+    return {
+      inputPaths: [],
+      intermediatePaths: intermediates,
+      clipCount: 0,
+      imageClipCount: 0,
+      imageClipSpec: null,
+    }
   }
   if (imageClips.length === 0) {
     return {
       inputPaths: planned.map((item) => (item.kind === 'video' ? item.path : '')),
+      intermediatePaths: intermediates,
       clipCount: planned.length,
       imageClipCount: 0,
       imageClipSpec: null,
@@ -300,10 +358,12 @@ export async function materializeVideoWorkbenchMainTrack(input: {
     })
     const imagePath = convertResult.success ? resultPath(convertResult.result) : ''
     if (!imagePath) throw new Error(input.messages.imageClipFailed(item.resource.title))
+    intermediates.push(imagePath)
     inputPaths.push(imagePath)
   }
   return {
     inputPaths,
+    intermediatePaths: intermediates,
     clipCount: planned.length,
     imageClipCount: imageClips.length,
     imageClipSpec,

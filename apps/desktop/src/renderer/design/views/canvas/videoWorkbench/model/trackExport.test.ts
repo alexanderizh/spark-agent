@@ -5,6 +5,7 @@ import type { TrackClip, WorkbenchResource } from '../videoWorkbench.types'
 import {
   describeVideoWorkbenchExportScope,
   materializeVideoWorkbenchMainTrack,
+  removeVideoWorkbenchIntermediates,
   resolveVideoWorkbenchImageClipDurationSec,
   resolveVideoWorkbenchImageClipSpecFromProbe,
 } from './trackExport'
@@ -103,6 +104,8 @@ describe('materializeVideoWorkbenchMainTrack', () => {
     })
 
     expect(result.inputPaths).toEqual(['/tmp/trim-a.mp4', '/tmp/still-req-2.mp4', '/tmp/a.mp4'])
+    // 直接使用的源文件不算中间文件；裁剪片段与图片转视频片段算，拼接后要清理。
+    expect(result.intermediatePaths).toEqual(['/tmp/trim-a.mp4', '/tmp/still-req-2.mp4'])
     expect(result).toMatchObject({ clipCount: 3, imageClipCount: 1 })
     expect(result.imageClipSpec).toEqual({
       width: 1918,
@@ -235,7 +238,79 @@ describe('materializeVideoWorkbenchMainTrack', () => {
 
     expect(calls.map((call) => call.operation)).toEqual(['trim'])
     expect(result.inputPaths).toEqual(['/tmp/trim.mp4', '/tmp/a.mp4'])
+    expect(result.intermediatePaths).toEqual(['/tmp/trim.mp4'])
     expect(result.imageClipSpec).toBeNull()
+  })
+
+  it('removes the intermediates it already created when a later clip fails', async () => {
+    const { invoke, calls } = fakeInvoke({
+      trim: () => ({ path: '/tmp/trim-a.mp4' }),
+      imageToVideo: () => {
+        throw new Error('ffmpeg exploded')
+      },
+      removeOutputs: (req) => ({ removed: [req.input], missing: [] }),
+    })
+
+    await expect(
+      materializeVideoWorkbenchMainTrack({
+        track: [
+          { id: 'c1', resourceId: 'video-a', order: 0, range: { startSec: 0, endSec: 3 } },
+          { id: 'c2', resourceId: 'image-b', order: 1 },
+        ],
+        resources: [
+          resource('video-a', 'video', '/tmp/a.mp4'),
+          resource('image-b', 'image', '/tmp/b.png'),
+        ],
+        project,
+        probeInfo: {
+          durationSec: 10,
+          width: 1920,
+          height: 1080,
+          fps: 30,
+          videoCodec: 'h264',
+          audioCodec: 'aac',
+          hasAudio: true,
+          bitrate: 0,
+          fileSize: 0,
+        },
+        invoke,
+        shortId,
+        messages,
+      }),
+    ).rejects.toThrow('image-failed:image-b')
+
+    expect(calls.map((call) => call.operation)).toEqual(['trim', 'imageToVideo', 'removeOutputs'])
+    expect(calls[2]?.input).toBe('/tmp/trim-a.mp4')
+    expect(calls[2]?.params).toEqual({ additional: [] })
+  })
+})
+
+describe('removeVideoWorkbenchIntermediates', () => {
+  it('does nothing when there is nothing to remove', async () => {
+    const { invoke, calls } = fakeInvoke({})
+
+    await removeVideoWorkbenchIntermediates(invoke, [], shortId)
+
+    expect(calls).toHaveLength(0)
+  })
+
+  it('splits the paths into the first one and the rest, and never throws on failure', async () => {
+    const { invoke, calls } = fakeInvoke({
+      removeOutputs: () => {
+        throw new Error('cleanup failed')
+      },
+    })
+
+    await expect(
+      removeVideoWorkbenchIntermediates(invoke, ['/tmp/a.mp4', '/tmp/b.mp4'], shortId),
+    ).resolves.toBeUndefined()
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({
+      operation: 'removeOutputs',
+      input: '/tmp/a.mp4',
+      params: { additional: ['/tmp/b.mp4'] },
+    })
   })
 })
 

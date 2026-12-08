@@ -10,6 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { unlink } from 'node:fs/promises'
 import { join, resolve, relative, isAbsolute, sep } from 'node:path'
 import { app } from 'electron'
 import type { VideoProcessRequest, VideoProcessResponse } from '@spark/protocol'
@@ -125,6 +126,41 @@ function makeOutputPath(ext: string): string {
   return join(getVideoArtifactDir(), `${randomUUID()}.${ext}`)
 }
 
+const MAX_REMOVE_OUTPUTS = 100
+
+/**
+ * 删除视频工作台导出过程中产生的中间文件（裁剪片段、图片转视频片段）。
+ *
+ * 只允许删除视频产物目录与临时目录内的文件（与写路径同一白名单）：渲染端传来的用户
+ * 源文件、项目素材都不在这两个目录里，即便被误传也不会被删。
+ */
+async function removeVideoOutputs(
+  input: string,
+  params: Record<string, unknown>,
+): Promise<{ removed: string[]; missing: string[] }> {
+  const additional = params.additional
+  const targets = [input, ...(Array.isArray(additional) ? additional : [])]
+  if (targets.length > MAX_REMOVE_OUTPUTS) {
+    throw new Error(`一次最多清理 ${MAX_REMOVE_OUTPUTS} 个文件`)
+  }
+  const removed: string[] = []
+  const missing: string[] = []
+  for (const target of targets) {
+    if (typeof target !== 'string' || target.length === 0) {
+      throw new Error(`Invalid path: ${String(target)}`)
+    }
+    assertPathAllowed(target, 'write')
+    try {
+      await unlink(target)
+      removed.push(target)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') missing.push(target)
+      else throw error
+    }
+  }
+  return { removed, missing }
+}
+
 /**
  * 处理一个 VideoProcessRequest。
  *
@@ -154,6 +190,11 @@ async function dispatch(
   log.debug(
     `dispatch operation=${operation} kind=${kind} inputLength=${input.length} paramKeys=${Object.keys(params).join(',')}`,
   )
+
+  // ── 清理导出中间文件：不读任何输入，只按写路径白名单删除 ──────────────────
+  if (operation === 'removeOutputs') {
+    return removeVideoOutputs(input, params)
+  }
 
   // ── kind:'audio' 模式只允许纯音频语义，避免与视频专属操作混用 ──
   const audioAllowedOps = new Set(['probe', 'trim', 'adjustSpeed'])

@@ -29,6 +29,11 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { createLogger } from '@spark/shared'
 import { resolveFfmpegBin } from './FfmpegIntegrityService.js'
+import {
+  buildConcatReencodePlan,
+  canConcatStreamCopy,
+  resolveConcatProfile,
+} from './concatCompatibility.js'
 
 const log = createLogger('ffmpeg-runner')
 
@@ -368,6 +373,12 @@ export interface VideoProbeInfo {
   bitrate: number
   hasAudio: boolean
   fileSize: number
+  /** 像素格式（如 yuv420p）；拼接时判断能否流拷贝用，旧数据可能没有 */
+  pixFmt?: string
+  /** 音频采样率（Hz）；无音轨时没有 */
+  sampleRate?: number
+  /** 音频声道数；无音轨时没有 */
+  channels?: number
 }
 
 /**
@@ -396,6 +407,9 @@ export async function probeVideo(input: string): Promise<VideoProbeInfo> {
       codec_name?: string
       width?: number
       height?: number
+      pix_fmt?: string
+      sample_rate?: string
+      channels?: number
       r_frame_rate?: string
       avg_frame_rate?: string
       tags?: { rotate?: string }
@@ -423,6 +437,7 @@ export async function probeVideo(input: string): Promise<VideoProbeInfo> {
     videoStream?.side_data_list?.find((item) => typeof item.rotation === 'number')?.rotation ??
     Number(videoStream?.tags?.rotate ?? 0)
   const rotation = Number.isFinite(rawRotation) ? rawRotation : 0
+  const sampleRate = parseInt(audioStream?.sample_rate ?? '0', 10) || 0
 
   return {
     durationSec: parseFloat(data.format?.duration ?? '0') || 0,
@@ -436,6 +451,11 @@ export async function probeVideo(input: string): Promise<VideoProbeInfo> {
     hasAudio: audioStream != null,
     bitrate: parseInt(data.format?.bit_rate ?? '0', 10) || 0,
     fileSize: parseInt(data.format?.size ?? '0', 10) || 0,
+    ...(videoStream?.pix_fmt ? { pixFmt: videoStream.pix_fmt } : {}),
+    ...(sampleRate > 0 ? { sampleRate } : {}),
+    ...(audioStream?.channels && audioStream.channels > 0
+      ? { channels: audioStream.channels }
+      : {}),
   }
 }
 
@@ -961,27 +981,40 @@ export async function trimAudio(
 /**
  * 合并多个视频。
  *
- * 先 probe 各段编码是否一致：
+ * 先按流规格判断各段是否完全一致（视频编码 / 显示尺寸 / 帧率 / 像素格式、音轨有无 /
+ * 音频编码 / 采样率 / 声道）：
  *   - 一致 → concat demuxer（无损快，-c copy）
- *   - 不一致 → concat filter（重编码）
+ *   - 不一致 → concat filter 重编码：每段先归一化到首段规格，没有音轨的段补静音
+ *     （只有一段无声不再让整片丢音频）
  *
  * concat demuxer 需要一个 list.txt 文件（file '路径' 每行一个）。
  */
 export async function concatVideos(
   inputs: string[],
   outputPath: string,
-  opts: { onProgress?: ((p: FfmpegProgress) => void) | undefined } = {},
+  opts: {
+    onProgress?: ((p: FfmpegProgress) => void) | undefined
+    /** 取消信号：中止在途的 ffmpeg 进程 */
+    signal?: AbortSignal | undefined
+  } = {},
 ): Promise<{ path: string }> {
   if (inputs.length < 2) throw new Error('合并至少需要 2 个视频')
 
-  // 检查编码一致性
   const probes = await Promise.all(inputs.map((f) => probeVideo(f)))
-  const firstCodec = probes[0]!.videoCodec
-  const allSameCodec = probes.every((p) => p.videoCodec === firstCodec)
-  const totalDuration = probes.reduce((sum, p) => sum + p.durationSec, 0)
+  const profiles = probes.map(resolveConcatProfile)
+  const totalDuration = profiles.reduce((sum, p) => sum + p.durationSec, 0)
+  // 长片重编码远不止默认的 3 分钟：按总时长放宽（20 倍实时），保留默认下限。
+  const timeoutMs = Math.max(180_000, Math.ceil(totalDuration * 20_000))
+  const runOpts: RunOpts = {
+    totalDurationSec: totalDuration,
+    onProgress: opts.onProgress,
+    timeoutMs,
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  }
   ensureOutputDirectory(outputPath)
 
-  if (allSameCodec) {
+  const compatibility = canConcatStreamCopy(profiles)
+  if (compatibility.ok) {
     // concat demuxer（无损快）
     const listPath = join(tmpdir(), `concat-${randomUUID()}.txt`)
     // 路径里的单引号需转义
@@ -990,10 +1023,7 @@ export async function concatVideos(
 
     try {
       const args = ['-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-y', outputPath]
-      const result = await runFfmpeg(args, {
-        totalDurationSec: totalDuration,
-        onProgress: opts.onProgress,
-      })
+      const result = await runFfmpeg(args, runOpts)
       if (result.code !== 0) {
         throw new Error(`视频合并失败(demuxer): ${result.stderr.slice(-300)}`)
       }
@@ -1007,33 +1037,34 @@ export async function concatVideos(
     }
   }
 
-  // concat filter（重编码，异源）
-  // 根据是否所有输入都有音频，决定 concat 是否带音频流
-  const allHaveAudio = probes.every((p) => p.hasAudio)
-  const inputLabels = inputs.map((_, i) => `[${i}:v:0]${allHaveAudio ? `[${i}:a:0]` : ''}`).join('')
+  // concat filter（重编码）：流规格不一致，逐段归一化后再拼接
+  log.info(`concat re-encode: ${compatibility.reasons.join('; ')}`)
+  const plan = buildConcatReencodePlan(profiles)
+  const withAudio = plan.audioStreamLabels.some((label) => label != null)
   const args = [
     ...inputs.flatMap((f) => ['-i', f]),
+    ...plan.silentAudioInputs.flat(),
     '-filter_complex',
-    allHaveAudio
-      ? `${inputLabels}concat=n=${inputs.length}:v=1:a=1[outv][outa]`
-      : `${inputLabels}concat=n=${inputs.length}:v=1:a=0[outv]`,
+    plan.filterComplex,
     '-map',
     '[outv]',
-    ...(allHaveAudio ? ['-map', '[outa]'] : []),
+    ...(withAudio ? ['-map', '[outa]', '-c:a', 'aac'] : ['-an']),
     '-c:v',
     'libx264',
-    ...(allHaveAudio ? ['-c:a', 'aac'] : ['-an']),
     '-y',
     outputPath,
   ]
-  const result = await runFfmpeg(args, {
-    totalDurationSec: totalDuration,
-    onProgress: opts.onProgress,
-  })
-  if (result.code !== 0) {
-    throw new Error(`视频合并失败(filter): ${result.stderr.slice(-300)}`)
+  try {
+    const result = await runFfmpeg(args, runOpts)
+    if (result.code !== 0) {
+      throw new Error(`视频合并失败(filter): ${result.stderr.slice(-300)}`)
+    }
+    return { path: outputPath }
+  } catch (error) {
+    // 失败 / 超时 / 取消时不留写了一半的产物。
+    await unlink(outputPath).catch(() => undefined)
+    throw error
   }
-  return { path: outputPath }
 }
 
 // ══════════════════════════════════════════════

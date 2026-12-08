@@ -20,7 +20,11 @@ import { translate, useI18n } from '../../../i18n'
 
 const VIDEO_WORKBENCH_TITLE_PREFIX = /^视频工作台\s*[—-]?\s*/ // i18n-exempt-line: 匹配节点标题前缀，非 UI 文案
 import { resolveVideoWorkbenchDiskPath as resolveDiskPath } from './videoWorkbenchPath'
-import type { FfmpegInstallProgress, VideoProcessRequest } from '@spark/protocol'
+import type {
+  FfmpegInstallProgress,
+  VideoProcessRequest,
+  VideoProcessResponse,
+} from '@spark/protocol'
 import { Icons } from '../../../Icons'
 import type { CanvasNode, CanvasTaskStatus } from '../canvas.types'
 import {
@@ -56,6 +60,7 @@ import { useVideoWorkbenchProjectSession } from './model/useVideoWorkbenchProjec
 import {
   describeVideoWorkbenchExportScope,
   materializeVideoWorkbenchMainTrack,
+  removeVideoWorkbenchIntermediates,
 } from './model/trackExport'
 import { videoWorkbenchClipToLegacyTrackClip } from './model/projectLegacyAdapter'
 import {
@@ -510,11 +515,33 @@ export function CanvasVideoWorkbenchModal({
   }, [])
 
   // ── 订阅进度推送 ──────────────────────────────────────────────────
+  // stream:video:process-progress 是全局广播：别的窗口、画布上的音频节点、别的视频操作的进度
+  // 都会进来。进度条只认本窗口发起的请求，按 requestId 过滤，避免被串扰。
+  const activeVideoRequestIdsRef = useRef(new Set<string>())
+  const runVideoProcess = useCallback(
+    async (
+      request: Omit<VideoProcessRequest, 'requestId'> & { requestId?: string },
+    ): Promise<VideoProcessResponse> => {
+      const requestId = request.requestId || shortId()
+      activeVideoRequestIdsRef.current.add(requestId)
+      try {
+        return (await window.spark.invoke('video:process', {
+          ...request,
+          requestId,
+        })) as VideoProcessResponse
+      } finally {
+        activeVideoRequestIdsRef.current.delete(requestId)
+      }
+    },
+    [],
+  )
+
   useEffect(() => {
     if (!open) return
     const unsub = window.spark?.on(
       'stream:video:process-progress',
       (p: { requestId: string; percent: number; stage: string }) => {
+        if (!activeVideoRequestIdsRef.current.has(p.requestId)) return
         setProgress(p.percent)
         setProgressStage(p.stage)
       },
@@ -624,8 +651,7 @@ export function CanvasVideoWorkbenchModal({
       setProgress(0)
       setProgressStage(translate('canvasVideoWorkbench.t6'))
       try {
-        const reqId = shortId()
-        const res = await window.spark.invoke('video:process', {
+        const res = await runVideoProcess({
           operation: 'extractKeyframes',
           input: resolveDiskPath((node.data as { url?: string }).url ?? ''),
           params: {
@@ -634,7 +660,6 @@ export function CanvasVideoWorkbenchModal({
             intervalSec: extractConfig.intervalSec,
             maxFrames: extractConfig.maxFrames,
           },
-          requestId: reqId,
         })
         if (res.success && res.result) {
           const result = res.result as {
@@ -659,7 +684,7 @@ export function CanvasVideoWorkbenchModal({
         setProgress(null)
       }
     },
-    [node, probe, probeFailed, extractConfig, updateDraft],
+    [node, probe, probeFailed, extractConfig, updateDraft, runVideoProcess],
   )
 
   /**
@@ -682,11 +707,10 @@ export function CanvasVideoWorkbenchModal({
     }
     setBusy(true)
     try {
-      const res = await window.spark.invoke('video:process', {
+      const res = await runVideoProcess({
         operation: 'extractFramesAtTimes',
         input: inputPath,
         params: { timesSec: [v.currentTime] },
-        requestId: shortId(),
       })
       if (res.success && res.result) {
         const frames = res.result as Array<{
@@ -722,7 +746,7 @@ export function CanvasVideoWorkbenchModal({
     } finally {
       setBusy(false)
     }
-  }, [isPlayback, node, playback.currentResource, previewKind, selectedResource, updateDraft])
+  }, [isPlayback, node, playback.currentResource, previewKind, selectedResource, updateDraft, runVideoProcess])
 
   // 播放速率：换 src / 连播切 clip 后 video 元素会重置为 1x，需重新应用；
   // readyState < 1（未加载元数据）时部分实现设置不生效，等 loadedmetadata 后再补一次。
@@ -843,21 +867,18 @@ export function CanvasVideoWorkbenchModal({
       setBusy(true)
       setProgress(null)
       try {
-        const reqId = shortId()
-        const res = await window.spark.invoke('video:process', {
+        return (await runVideoProcess({
           operation: operation as VideoProcessRequest['operation'],
           input: sourcePath,
           params,
-          requestId: reqId,
-        })
-        return res as { success: boolean; result?: unknown; error?: string }
+        })) as { success: boolean; result?: unknown; error?: string }
       } catch (err) {
         return { success: false, error: err instanceof Error ? err.message : String(err) }
       } finally {
         setBusy(false)
       }
     },
-    [node],
+    [node, runVideoProcess],
   )
 
   /** 批量记录产物，保证一次操作只触发一次持久化，避免并发保存覆盖。 */
@@ -951,12 +972,12 @@ export function CanvasVideoWorkbenchModal({
   const exportTrackOutput = useCallback(
     async (track: TrackClip[]): Promise<WorkbenchOutput | null> => {
       // 视频片段按 range 裁剪；图片片段按参考规格转成静态视频，保证能一起 concat。
-      const { inputPaths, clipCount } = await materializeVideoWorkbenchMainTrack({
+      const { inputPaths, intermediatePaths, clipCount } = await materializeVideoWorkbenchMainTrack({
         track,
         resources: draft.resourcePanel,
         project: project.project,
         probeInfo: draft.probeInfo ?? null,
-        invoke: (request) => window.spark.invoke('video:process', request),
+        invoke: runVideoProcess,
         shortId,
         messages: {
           unsupportedClip: translate('canvasVideoWorkbench.t19Desc'),
@@ -971,16 +992,21 @@ export function CanvasVideoWorkbenchModal({
       if (!firstPath) return null
       let outputPath = firstPath
       if (inputPaths.length > 1) {
-        const concatResult = await window.spark.invoke('video:process', {
-          operation: 'concat',
-          input: firstPath,
-          params: { additionalInputs: inputPaths.slice(1) },
-          requestId: shortId(),
-        })
-        if (!concatResult.success || !concatResult.result) {
-          throw new Error(concatResult.error ?? translate('canvasVideoWorkbench.t20'))
+        try {
+          const concatResult = await runVideoProcess({
+            operation: 'concat',
+            input: firstPath,
+            params: { additionalInputs: inputPaths.slice(1) },
+          })
+          if (!concatResult.success || !concatResult.result) {
+            throw new Error(concatResult.error ?? translate('canvasVideoWorkbench.t20'))
+          }
+          outputPath = (concatResult.result as { path?: string }).path ?? ''
+        } finally {
+          // 中间文件只服务于这次拼接：成片成功与否都清理，不在产物目录里越积越多。
+          // 只有一段时不走这里——那段中间文件本身就是成片。
+          await removeVideoWorkbenchIntermediates(runVideoProcess, intermediatePaths, shortId)
         }
-        outputPath = (concatResult.result as { path?: string }).path ?? ''
       }
       if (!outputPath) throw new Error(translate('canvasVideoWorkbench.t21'))
       return {
@@ -992,7 +1018,7 @@ export function CanvasVideoWorkbenchModal({
         summary: translate('canvasVideoWorkbench.tpl5Desc', { count: clipCount }),
       }
     },
-    [draft.probeInfo, draft.resourcePanel, project.project],
+    [draft.probeInfo, draft.resourcePanel, project.project, runVideoProcess],
   )
 
   const handleExportTrack = useCallback(async () => {
@@ -1078,11 +1104,10 @@ export function CanvasVideoWorkbenchModal({
       try {
         let outputPath = sourcePath
         if (clip.range) {
-          const trimResult = await window.spark.invoke('video:process', {
+          const trimResult = await runVideoProcess({
             operation: 'trim',
             input: sourcePath,
             params: { startSec: clip.range.startSec, endSec: clip.range.endSec },
-            requestId: shortId(),
           })
           if (!trimResult.success || !trimResult.result) {
             throw new Error(trimResult.error ?? translate('canvasVideoWorkbench.tpl3Desc', { title: resource.title }))
@@ -1121,7 +1146,7 @@ export function CanvasVideoWorkbenchModal({
         setBusy(false)
       }
     },
-    [draft.resourcePanel, onMaterializeOutput, updateDraft],
+    [draft.resourcePanel, onMaterializeOutput, updateDraft, runVideoProcess],
   )
 
   // 旧工作台把 node.data.url 放在独立单视频时间线；首次打开时迁入 V2 主视频轨。
