@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   extractAudio: vi.fn(),
   extractKeyframes: vi.fn(),
   probeVideo: vi.fn(),
+  imageToVideo: vi.fn(),
 }))
 
 vi.mock('electron', () => ({
@@ -60,6 +61,9 @@ vi.mock('../FfmpegRunner.js', () => ({
   addWatermark: vi.fn(),
   burnSubtitle: vi.fn(),
   extractAudio: mocks.extractAudio,
+  imageToVideo: mocks.imageToVideo,
+  IMAGE_TO_VIDEO_MIN_DURATION_SEC: 0.1,
+  IMAGE_TO_VIDEO_MAX_DURATION_SEC: 86400,
   audioExtForCodec: (codec: string | null) => {
     if (codec === 'aac') return 'm4a'
     if (codec === 'mp3') return 'mp3'
@@ -85,6 +89,7 @@ afterEach(() => {
   mocks.extractAudio.mockReset()
   mocks.extractKeyframes.mockReset()
   mocks.probeVideo.mockReset()
+  mocks.imageToVideo.mockReset()
 })
 
 afterAll(() => {
@@ -365,5 +370,84 @@ describe('handleVideoProcess', () => {
     expect(response.success).toBe(false)
     expect(response.error).toContain('音频模式不支持该操作')
     expect(mocks.cropVideo).not.toHaveBeenCalled()
+  })
+
+  it('turns a still image into a clip matching the reference video spec', async () => {
+    const input = join(mocks.paths.userData, 'frame.png')
+    mocks.imageToVideo.mockResolvedValue({ path: join(mocks.paths.userData, 'img2v.mp4') })
+
+    const response = await handleVideoProcess({
+      operation: 'imageToVideo',
+      input,
+      params: {
+        durationSec: 4,
+        fps: 29.97,
+        width: 1919,
+        height: 1081,
+        withSilentAudio: true,
+        audioSampleRate: 48000,
+        audioChannels: 2,
+      },
+      requestId: 'still-to-video',
+    })
+
+    expect(response.success).toBe(true)
+    expect(response.result).toEqual({ path: join(mocks.paths.userData, 'img2v.mp4') })
+    expect(mocks.imageToVideo).toHaveBeenCalledWith(
+      input,
+      expect.stringMatching(/\.mp4$/),
+      expect.objectContaining({
+        durationSec: 4,
+        fps: 29.97,
+        width: 1919,
+        height: 1081,
+        withSilentAudio: true,
+        audioSampleRate: 48000,
+        audioChannels: 2,
+      }),
+    )
+  })
+
+  it('defaults still-image clips to 30fps without audio and rejects out-of-range durations', async () => {
+    const input = join(mocks.paths.userData, 'frame.png')
+    mocks.imageToVideo.mockResolvedValue({ path: 'out.mp4' })
+
+    const accepted = await handleVideoProcess({
+      operation: 'imageToVideo',
+      input,
+      params: { durationSec: 2, width: 1280, height: 720 },
+      requestId: 'still-defaults',
+    })
+    expect(accepted.success).toBe(true)
+    expect(mocks.imageToVideo).toHaveBeenCalledWith(
+      input,
+      expect.any(String),
+      expect.objectContaining({ fps: 30, withSilentAudio: false }),
+    )
+
+    mocks.imageToVideo.mockClear()
+    const rejected = await handleVideoProcess({
+      operation: 'imageToVideo',
+      input,
+      params: { durationSec: 0, width: 1280, height: 720 },
+      requestId: 'still-too-short',
+    })
+    expect(rejected.success).toBe(false)
+    expect(rejected.error).toContain('durationSec')
+    expect(mocks.imageToVideo).not.toHaveBeenCalled()
+  })
+
+  it('refuses imageToVideo in audio mode', async () => {
+    const response = await handleVideoProcess({
+      kind: 'audio',
+      operation: 'imageToVideo',
+      input: join(mocks.paths.userData, 'frame.png'),
+      params: { durationSec: 2 },
+      requestId: 'audio-mismatch-still',
+    })
+
+    expect(response.success).toBe(false)
+    expect(response.error).toContain('音频模式不支持该操作')
+    expect(mocks.imageToVideo).not.toHaveBeenCalled()
   })
 })

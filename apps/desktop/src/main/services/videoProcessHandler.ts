@@ -32,6 +32,9 @@ import {
   extractAudio,
   audioExtForCodec,
   ensureOutputDirectory,
+  imageToVideo,
+  IMAGE_TO_VIDEO_MAX_DURATION_SEC,
+  IMAGE_TO_VIDEO_MIN_DURATION_SEC,
   type AudioExtractFormat,
   type FfmpegProgress,
   type KeyframeStrategy,
@@ -276,6 +279,35 @@ async function dispatch(
       const inputs = [input, ...((params.additionalInputs as string[]) ?? [])]
       const outputPath = prepareOutputPath((params.outputPath as string) ?? makeOutputPath('mp4'))
       return concatVideos(inputs, outputPath, { onProgress })
+    }
+
+    // ── 静态图转视频（视频工作台导出主轨图片片段）──────────
+    case 'imageToVideo': {
+      const durationSec = asNumber(params.durationSec, 0)
+      const fps = asNumber(params.fps, 30)
+      const width = Math.round(asNumber(params.width, 0))
+      const height = Math.round(asNumber(params.height, 0))
+      const audioSampleRate = Math.round(asNumber(params.audioSampleRate, 48000))
+      const audioChannels = Math.round(asNumber(params.audioChannels, 2))
+      assertNumRange(
+        durationSec,
+        IMAGE_TO_VIDEO_MIN_DURATION_SEC,
+        IMAGE_TO_VIDEO_MAX_DURATION_SEC,
+        'durationSec',
+      )
+      assertNumRange(audioSampleRate, 8000, 192000, 'audioSampleRate')
+      assertNumRange(audioChannels, 1, 8, 'audioChannels')
+      const outputPath = prepareOutputPath((params.outputPath as string) ?? makeOutputPath('mp4'))
+      return imageToVideo(input, outputPath, {
+        durationSec,
+        fps,
+        width,
+        height,
+        withSilentAudio: params.withSilentAudio === true,
+        audioSampleRate,
+        audioChannels,
+        onProgress,
+      })
     }
 
     case 'segment': {

@@ -9,6 +9,7 @@ import {
   buildAudioSpeedArgs,
   buildAudioTrimArgs,
   buildFfmpegEnv,
+  buildImageToVideoArgs,
   buildKeyframeFrameSyncArgs,
   ensureOutputDirectory,
   injectNoSslVerifyForHttpsInputs,
@@ -164,5 +165,76 @@ describe('audio-only ffmpeg arguments', () => {
     expect(args).not.toContain('[0:v]')
     expect(args).not.toContain('setpts')
     expect(args).toContain('aac')
+  })
+})
+
+describe('buildImageToVideoArgs', () => {
+  it('loops a still image for the clip duration and pads it onto the reference canvas', () => {
+    const args = buildImageToVideoArgs('/tmp/frame.png', '/tmp/clip.mp4', {
+      durationSec: 3.5,
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      withSilentAudio: false,
+      audioSampleRate: 48000,
+      audioChannels: 2,
+    })
+
+    expect(args.slice(0, 7)).toEqual([
+      '-loop',
+      '1',
+      '-framerate',
+      '30',
+      '-i',
+      '/tmp/frame.png',
+      '-t',
+    ])
+    expect(args).toContain('3.5')
+    expect(args).toContain(
+      'scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,' +
+        'pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p',
+    )
+    expect(args).toContain('libx264')
+    // 参考片段没有音轨时输出也不能带音轨，concat 流拷贝才能保持各段流结构一致。
+    expect(args).toContain('-an')
+    expect(args).not.toContain('-c:a')
+    expect(args.at(-1)).toBe('/tmp/clip.mp4')
+  })
+
+  it('adds a silent audio track matching the reference sample rate when asked', () => {
+    const args = buildImageToVideoArgs('/tmp/frame.png', '/tmp/clip.mp4', {
+      durationSec: 2,
+      fps: 25,
+      width: 1280,
+      height: 720,
+      withSilentAudio: true,
+      audioSampleRate: 44100,
+      audioChannels: 2,
+    })
+
+    expect(args).toContain('anullsrc=channel_layout=stereo:sample_rate=44100')
+    expect(args).toContain('-c:a')
+    expect(args).toContain('44100')
+    expect(args).not.toContain('-an')
+  })
+
+  it('rejects odd or undersized output dimensions and non-positive durations', () => {
+    const base = {
+      durationSec: 2,
+      fps: 30,
+      width: 1280,
+      height: 720,
+      withSilentAudio: false,
+      audioSampleRate: 48000,
+      audioChannels: 2,
+    }
+    expect(() => buildImageToVideoArgs('in.png', 'out.mp4', { ...base, width: 1279 })).toThrow(
+      '偶数',
+    )
+    expect(() => buildImageToVideoArgs('in.png', 'out.mp4', { ...base, height: 1 })).toThrow('偶数')
+    expect(() => buildImageToVideoArgs('in.png', 'out.mp4', { ...base, durationSec: 0 })).toThrow(
+      '静帧时长',
+    )
+    expect(() => buildImageToVideoArgs('in.png', 'out.mp4', { ...base, fps: 0 })).toThrow('帧率')
   })
 })

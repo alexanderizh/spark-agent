@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { Button, Dropdown, Segmented, message } from 'antd'
+import { Button, Dropdown, Modal, Segmented, message } from 'antd'
 import type { MenuProps } from 'antd'
 import { createLogger, normalizeEduAssetUrl } from '@spark/shared'
 import { encodeToSafeFileUrl } from '../canvas-safe-file'
@@ -45,7 +45,7 @@ import {
   videoCropRectToPixels,
   type VideoCropRect,
 } from './videoCropModel'
-import { backfillResourceMetadata, indexResourcesById, mergeResources } from './resourcePanelUtils'
+import { backfillResourceMetadata, mergeResources } from './resourcePanelUtils'
 import type { TrackClip, WorkbenchResource } from './videoWorkbench.types'
 import {
   createDefaultVideoWorkbenchProject,
@@ -53,6 +53,10 @@ import {
   type VideoWorkbenchResourceV2,
 } from './model/projectTypes'
 import { useVideoWorkbenchProjectSession } from './model/useVideoWorkbenchProjectSession'
+import {
+  describeVideoWorkbenchExportScope,
+  materializeVideoWorkbenchMainTrack,
+} from './model/trackExport'
 import { videoWorkbenchClipToLegacyTrackClip } from './model/projectLegacyAdapter'
 import {
   createVideoWorkbenchClipForResource,
@@ -946,34 +950,22 @@ export function CanvasVideoWorkbenchModal({
   // ── 资源面板 / 多轨 handlers ───────────────────────────────────
   const exportTrackOutput = useCallback(
     async (track: TrackClip[]): Promise<WorkbenchOutput | null> => {
-      const sortedTrack = track.slice().sort((a, b) => a.order - b.order)
-      if (sortedTrack.length === 0) return null
-      const resourcesById = indexResourcesById(draft.resourcePanel)
-      const inputPaths: string[] = []
-      for (const clip of sortedTrack) {
-        const resource = resourcesById.get(clip.resourceId)
-        if (!resource || resource.kind !== 'video') {
-          throw new Error(translate('canvasVideoWorkbench.t19Desc'))
-        }
-        const sourcePath = resolveDiskPath(resource.originPath || resource.url)
-        if (!sourcePath) throw new Error(translate('canvasVideoWorkbench.tpl2Desc', { title: resource.title }))
-
-        let clipPath = sourcePath
-        if (clip.range) {
-          const trimResult = await window.spark.invoke('video:process', {
-            operation: 'trim',
-            input: sourcePath,
-            params: { startSec: clip.range.startSec, endSec: clip.range.endSec },
-            requestId: shortId(),
-          })
-          if (!trimResult.success || !trimResult.result) {
-            throw new Error(trimResult.error ?? translate('canvasVideoWorkbench.tpl3Desc', { title: resource.title }))
-          }
-          clipPath = (trimResult.result as { path?: string }).path ?? ''
-          if (!clipPath) throw new Error(translate('canvasVideoWorkbench.tpl4Desc', { title: resource.title }))
-        }
-        inputPaths.push(clipPath)
-      }
+      // 视频片段按 range 裁剪；图片片段按参考规格转成静态视频，保证能一起 concat。
+      const { inputPaths, clipCount } = await materializeVideoWorkbenchMainTrack({
+        track,
+        resources: draft.resourcePanel,
+        project: project.project,
+        probeInfo: draft.probeInfo ?? null,
+        invoke: (request) => window.spark.invoke('video:process', request),
+        shortId,
+        messages: {
+          unsupportedClip: translate('canvasVideoWorkbench.t19Desc'),
+          missingPath: (title) => translate('canvasVideoWorkbench.tpl2Desc', { title }),
+          trimFailed: (title) => translate('canvasVideoWorkbench.tpl3Desc', { title }),
+          trimNoOutput: (title) => translate('canvasVideoWorkbench.tpl4Desc', { title }),
+          imageClipFailed: (title) => translate('canvasVideoWorkbench.tpl23Desc', { title }),
+        },
+      })
 
       const firstPath = inputPaths[0]
       if (!firstPath) return null
@@ -997,14 +989,32 @@ export function CanvasVideoWorkbenchModal({
         outputPath,
         outputUrl: encodeToSafeFileUrl(outputPath),
         createdAt: Date.now(),
-        summary: translate('canvasVideoWorkbench.tpl5Desc', { count: sortedTrack.length }),
+        summary: translate('canvasVideoWorkbench.tpl5Desc', { count: clipCount }),
       }
     },
-    [draft.resourcePanel],
+    [draft.probeInfo, draft.resourcePanel, project.project],
   )
 
   const handleExportTrack = useCallback(async () => {
     if (draft.track.length === 0) return
+    // 导出只取主视频轨的裁剪与拼接；存在不参与导出的内容时先明示，避免误以为成片包含全部轨道与效果。
+    const scope = describeVideoWorkbenchExportScope(project)
+    if (scope.excludesContent) {
+      const confirmed = await new Promise<boolean>((resolve) => {
+        Modal.confirm({
+          title: translate('canvasVideoWorkbench.t89'),
+          content: translate('canvasVideoWorkbench.tpl21Desc', {
+            extraTracks: scope.extraTrackClipCount,
+            adjusted: scope.adjustedMainTrackClipCount,
+          }),
+          okText: translate('canvasVideoWorkbench.t88'),
+          cancelText: translate('common.cancel'),
+          onOk: () => resolve(true),
+          onCancel: () => resolve(false),
+        })
+      })
+      if (!confirmed) return
+    }
     setBusy(true)
     setProgress(null)
     try {
@@ -1018,7 +1028,7 @@ export function CanvasVideoWorkbenchModal({
       setBusy(false)
       setProgress(null)
     }
-  }, [appendOutput, draft.track, exportTrackOutput])
+  }, [appendOutput, draft.track, exportTrackOutput, project])
 
   const handleMaterializeOutput = useCallback(
     async (output: WorkbenchOutput, mode: 'add' | 'replace') => {
@@ -2029,6 +2039,8 @@ export function CanvasVideoWorkbenchModal({
                 outputs={draft.outputs}
                 trackLength={project.tracks.reduce((count, track) => count + track.clips.length, 0)}
                 busy={busy || projectReadOnly}
+                exportLabel={translate('canvasVideoWorkbench.t88')}
+                exportHint={translate('canvasVideoWorkbench.tpl22Desc')}
                 onExportTrack={() => void handleExportTrack()}
                 onAddToCanvas={(output) => void handleMaterializeOutput(output, 'add')}
                 onReplaceCurrent={(output) => void handleMaterializeOutput(output, 'replace')}

@@ -5620,6 +5620,12 @@ export interface VideoProcessRequest {
     | 'extractAudio'
     /** 等比缩放 + 按百分比压缩码率，一次转码完成（params: scalePercent 10~200 / compressPercent 10~90） */
     | 'scaleCompress'
+    /**
+     * 静态图转视频（视频工作台导出主轨上的图片片段）。
+     * params: durationSec 0.1~86400 / fps 1~120 / width、height（≥2 的偶数）/
+     * withSilentAudio / audioSampleRate 8000~192000 / audioChannels 1~8
+     */
+    | 'imageToVideo'
   /** 媒体类型；缺省 'video'。audio 模式下只允许 trim / adjustSpeed / probe / extractAudio。 */
   kind?: 'video' | 'audio'
   /** 源视频文件绝对路径 */

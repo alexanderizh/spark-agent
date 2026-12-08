@@ -1036,6 +1036,120 @@ export async function concatVideos(
   return { path: outputPath }
 }
 
+// ══════════════════════════════════════════════
+// 4b. 静态图转视频（视频工作台导出主轨上的图片片段）
+// ══════════════════════════════════════════════
+
+export const IMAGE_TO_VIDEO_MIN_DURATION_SEC = 0.1
+export const IMAGE_TO_VIDEO_MAX_DURATION_SEC = 86400
+
+export interface ImageToVideoOpts {
+  /** 静帧持续时长（秒） */
+  durationSec: number
+  fps: number
+  /** 输出画布尺寸（≥2 的偶数）；图片等比缩放后居中，不足处补黑边 */
+  width: number
+  height: number
+  /**
+   * 是否生成静音音轨。轨道合成（concat）走流拷贝时要求各段流结构一致，
+   * 参考片段带音轨时静态图片段也必须带一条，否则合成后音频会错位或丢失。
+   */
+  withSilentAudio: boolean
+  audioSampleRate: number
+  audioChannels: number
+  onProgress?: ((p: FfmpegProgress) => void) | undefined
+}
+
+export type ImageToVideoParams = Omit<ImageToVideoOpts, 'onProgress'>
+
+/** 构造静态图转视频的 ffmpeg 参数（纯函数，便于单测）。 */
+export function buildImageToVideoArgs(
+  input: string,
+  outputPath: string,
+  opts: ImageToVideoParams,
+): string[] {
+  const { durationSec, fps, width, height, withSilentAudio, audioSampleRate, audioChannels } = opts
+  if (!Number.isFinite(durationSec) || durationSec <= 0) {
+    throw new Error(`无效的静帧时长: ${durationSec}`)
+  }
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 2 ||
+    height < 2 ||
+    width % 2 !== 0 ||
+    height % 2 !== 0
+  ) {
+    throw new Error(`输出尺寸必须是不小于 2 的偶数: ${width}x${height}`)
+  }
+  if (!Number.isFinite(fps) || fps <= 0) {
+    throw new Error(`无效的帧率: ${fps}`)
+  }
+  const channelLayout =
+    audioChannels === 1 ? 'mono' : audioChannels === 2 ? 'stereo' : `${audioChannels}c`
+  const videoFilter =
+    `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,` +
+    `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p`
+  return [
+    '-loop',
+    '1',
+    '-framerate',
+    String(fps),
+    '-i',
+    input,
+    ...(withSilentAudio
+      ? [
+          '-f',
+          'lavfi',
+          '-i',
+          `anullsrc=channel_layout=${channelLayout}:sample_rate=${audioSampleRate}`,
+        ]
+      : []),
+    '-t',
+    String(durationSec),
+    '-vf',
+    videoFilter,
+    '-r',
+    String(fps),
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '18',
+    ...(withSilentAudio
+      ? ['-c:a', 'aac', '-ac', String(audioChannels), '-ar', String(audioSampleRate)]
+      : ['-an']),
+    '-movflags',
+    '+faststart',
+    '-y',
+    outputPath,
+  ]
+}
+
+/**
+ * 把一张静态图转成固定时长的视频片段。
+ *
+ * 输出规格（尺寸 / 帧率 / 是否带音轨）由调用方按参考片段传入，保证与主轨上的
+ * 视频片段一致，后续 concat 才能走流拷贝且不出花屏 / 音画错位。
+ */
+export async function imageToVideo(
+  input: string,
+  outputPath: string,
+  opts: ImageToVideoOpts,
+): Promise<{ path: string }> {
+  const args = buildImageToVideoArgs(input, outputPath, opts)
+  ensureOutputDirectory(outputPath)
+  const result = await runFfmpeg(args, {
+    totalDurationSec: opts.durationSec,
+    onProgress: opts.onProgress,
+  })
+  if (result.code !== 0) {
+    throw new Error(`静态图转视频失败: ${result.stderr.slice(-300)}`)
+  }
+  return { path: outputPath }
+}
+
 /**
  * 按固定时长分割视频。
  *
