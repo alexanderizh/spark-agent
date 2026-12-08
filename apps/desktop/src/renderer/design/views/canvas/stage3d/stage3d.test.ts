@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import type { CanvasNode } from '../canvas.types'
 import {
+  cameraFromStage3DShot,
   createDefaultStage3DData,
   defaultStage3DLighting,
   getStage3DSceneControlFields,
@@ -333,6 +334,99 @@ describe('stage3d.types', () => {
     expect(shot.position).toEqual(cam.position)
     expect(shot.position).not.toBe(cam.position) // 深拷贝
     expect(defaultStage3DLighting()).toEqual({ preset: 'studio', intensity: 1 })
+  })
+
+  it('镜头携带并还原注视 / 跟随目标（切回镜头后运镜主体不丢）', () => {
+    const cam: Stage3DCamera = {
+      ...createDefaultStage3DData().camera,
+      lookTargetId: 'actor-1',
+      followTargetId: 'actor-2',
+    }
+    const shot = makeStage3DShot(cam, 0)
+    expect(shot.lookTargetId).toBe('actor-1')
+    expect(shot.followTargetId).toBe('actor-2')
+
+    // 存盘再读回不丢
+    const restored = readStage3DData(
+      fakeNode(serializeStage3DData({ ...createDefaultStage3DData(), shots: [shot] })),
+    )
+    expect(restored.shots?.[0]?.lookTargetId).toBe('actor-1')
+    expect(restored.shots?.[0]?.followTargetId).toBe('actor-2')
+
+    // 切回镜头：对象都在时恢复到工作机位
+    const applied = cameraFromStage3DShot(shot, new Set(['actor-1', 'actor-2']))
+    expect(applied.lookTargetId).toBe('actor-1')
+    expect(applied.followTargetId).toBe('actor-2')
+  })
+
+  it('切回镜头时，已被删除的注视 / 跟随目标回落为手动坐标', () => {
+    const shot = makeStage3DShot(
+      {
+        ...createDefaultStage3DData().camera,
+        lookTargetId: 'actor-1',
+        followTargetId: 'actor-2',
+      },
+      0,
+    )
+
+    const followTargetGone = cameraFromStage3DShot(shot, new Set(['actor-1']))
+    expect(followTargetGone.lookTargetId).toBe('actor-1')
+    expect(followTargetGone.followTargetId).toBeUndefined()
+    expect(followTargetGone.target).toEqual(shot.target)
+
+    const allGone = cameraFromStage3DShot(shot, new Set())
+    expect(allGone.lookTargetId).toBeUndefined()
+    expect(allGone.followTargetId).toBeUndefined()
+  })
+
+  it('旧镜头数据（无注视 / 跟随目标字段）切回后不带目标 id', () => {
+    const restored = readStage3DData(
+      fakeNode({
+        version: 1,
+        shots: [
+          {
+            id: 'shot-1',
+            name: '旧镜头',
+            shotNumber: '1',
+            position: [0, 1.6, 4.5],
+            target: [0, 1, 0],
+            fov: 40,
+            aspect: '16:9',
+          },
+        ],
+      }),
+    )
+    const shot = restored.shots?.[0]
+    expect(shot).toBeDefined()
+    if (!shot) return
+
+    const applied = cameraFromStage3DShot(shot, new Set(['actor-1']))
+    expect(applied.lookTargetId).toBeUndefined()
+    expect(applied.followTargetId).toBeUndefined()
+    expect(applied.motion).toBeUndefined()
+  })
+
+  it('镜头目标 id 宽容解析：非字符串或空串丢弃', () => {
+    const restored = readStage3DData(
+      fakeNode({
+        version: 1,
+        shots: [
+          {
+            id: 'shot-1',
+            name: 'x',
+            shotNumber: '1',
+            position: [0, 1.6, 4.5],
+            target: [0, 1, 0],
+            fov: 40,
+            aspect: '16:9',
+            lookTargetId: 123,
+            followTargetId: '',
+          },
+        ],
+      }),
+    )
+    expect(restored.shots?.[0]?.lookTargetId).toBeUndefined()
+    expect(restored.shots?.[0]?.followTargetId).toBeUndefined()
   })
 })
 

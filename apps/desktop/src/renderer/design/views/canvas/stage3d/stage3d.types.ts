@@ -125,6 +125,12 @@ export type Stage3DShot = {
   target: [number, number, number]
   fov: number
   aspect: Stage3DAspect
+  /**
+   * 注视 / 跟随目标对象 id（actor / prop），与工作机位同义：切回该镜头时恢复，
+   * 环绕 / 跟拍运镜才不会因为丢了主体而回落到注视点坐标。旧数据没有这两个字段。
+   */
+  lookTargetId?: string | undefined
+  followTargetId?: string | undefined
   /** 镜头携带的运动轨迹：切到该镜头时载入工作机位，可播放预览与录制运镜视频 */
   motion?: Stage3DCameraMotion | undefined
   note?: string | undefined
@@ -373,9 +379,39 @@ export function makeStage3DShot(
     target: [...camera.target],
     fov: camera.fov,
     aspect: camera.aspect,
+    ...(camera.lookTargetId ? { lookTargetId: camera.lookTargetId } : {}),
+    ...(camera.followTargetId ? { followTargetId: camera.followTargetId } : {}),
     ...(camera.motion ? { motion: camera.motion } : {}),
     ...patch,
   }
+}
+
+/**
+ * 把已保存的镜头还原成工作机位（切回镜头时使用）。
+ *
+ * 注视 / 跟随目标只在对象仍存在于场景时恢复；对象已被删除则不带 id，回落到镜头里
+ * 保存的注视点坐标——与手动机位删掉被注视对象时的处理一致，不指向悬空 id。
+ */
+export function cameraFromStage3DShot(
+  shot: Stage3DShot,
+  existingIds: ReadonlySet<string>,
+): Stage3DCamera {
+  const camera: Stage3DCamera = {
+    name: shot.name,
+    position: [...shot.position],
+    target: [...shot.target],
+    fov: shot.fov,
+    aspect: shot.aspect,
+  }
+  // 镜头即完整机位快照：有轨迹则带上，没有则不带（不残留上一个机位的运镜）
+  if (shot.motion) camera.motion = shot.motion
+  if (shot.lookTargetId && existingIds.has(shot.lookTargetId)) {
+    camera.lookTargetId = shot.lookTargetId
+  }
+  if (shot.followTargetId && existingIds.has(shot.followTargetId)) {
+    camera.followTargetId = shot.followTargetId
+  }
+  return camera
 }
 
 export function createDefaultStage3DData(): Stage3DData {
@@ -456,6 +492,12 @@ function readShot(raw: unknown, index: number): Stage3DShot | null {
     target: vec3(s.target, [0, 1, 0]),
     fov: clamp(num(s.fov, 40), 10, 100),
     aspect: (ASPECT_SET.has(String(s.aspect)) ? s.aspect : '16:9') as Stage3DAspect,
+    ...(typeof s.lookTargetId === 'string' && s.lookTargetId
+      ? { lookTargetId: s.lookTargetId }
+      : {}),
+    ...(typeof s.followTargetId === 'string' && s.followTargetId
+      ? { followTargetId: s.followTargetId }
+      : {}),
     ...(motion ? { motion } : {}),
     ...(typeof s.note === 'string' && s.note ? { note: s.note } : {}),
   }

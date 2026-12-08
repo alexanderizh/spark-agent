@@ -20,6 +20,7 @@ import { PoseEditorModal } from './PoseEditorModal'
 import { JointSliders } from './JointSliders'
 import { SceneControls } from './SceneControls'
 import {
+  cameraFromStage3DShot,
   createDefaultStage3DData,
   defaultStage3DLighting,
   makeStage3DActor,
@@ -1107,7 +1108,15 @@ export function CanvasDirectorStage3DModal({
       const src = list.find((s) => s.id === id)
       if (!src) return d
       const copy = makeStage3DShot(
-        { position: src.position, target: src.target, fov: src.fov, aspect: src.aspect },
+        {
+          position: src.position,
+          target: src.target,
+          fov: src.fov,
+          aspect: src.aspect,
+          // 副本沿用原镜头的注视 / 跟随目标（对象已被删除时，切到副本会自动回落坐标）
+          ...(src.lookTargetId ? { lookTargetId: src.lookTargetId } : {}),
+          ...(src.followTargetId ? { followTargetId: src.followTargetId } : {}),
+        },
         list.length,
         { name: translate('canvasStage3d.tpl18Desc', { name: src.name }), shotNumber: src.shotNumber },
       )
@@ -1115,19 +1124,12 @@ export function CanvasDirectorStage3DModal({
     })
   }, [])
 
-  /** 切换到某镜头：把镜头参数（含运动轨迹）写回工作机位，主视口/取景随之跳转 */
+  /** 切换到某镜头：把镜头参数（含运动轨迹、注视 / 跟随目标）写回工作机位，主视口/取景随之跳转 */
   const applyShot = useCallback((shot: Stage3DShot) => {
     setDraft((d) => {
-      const camera = {
-        name: shot.name,
-        position: [...shot.position],
-        target: [...shot.target],
-        fov: shot.fov,
-        aspect: shot.aspect,
-      } as Stage3DCamera
-      // 镜头即完整机位快照：有轨迹则带上，没有则清掉旧轨迹（不残留上一个机位的运镜）
-      if (shot.motion) camera.motion = shot.motion
-      return { ...d, camera, activeId: 'camera' }
+      // 注视 / 跟随目标只在对象仍存在时恢复，已被删除则回落镜头里保存的注视点坐标。
+      const existingIds = new Set([...d.actors, ...d.props].map((item) => item.id))
+      return { ...d, camera: cameraFromStage3DShot(shot, existingIds), activeId: 'camera' }
     })
   }, [])
 
