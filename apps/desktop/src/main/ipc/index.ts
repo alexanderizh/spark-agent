@@ -327,6 +327,7 @@ import type {
 } from '@spark/agent-runtime'
 import { getFileWatcherService } from '../services/FileWatcherService.js'
 import { isSafeFilePathAllowed, toSafeFileUrl } from '../services/SafeFileProtocol.js'
+import { writeFileAtomic } from '../services/atomicFileWrite.js'
 import { isPathStrictlyInsideRoot } from '../services/CanvasProjectPath.js'
 import {
   preserveCanvasProjectPrompts,
@@ -1214,21 +1215,21 @@ async function writeCanvasProjectPackageFiles(input: {
     title: snapshot?.project?.title,
     rootPath: input.rootPath,
   })
-  await fs.writeFile(
-    path.join(directory.rootPath, 'project.json'),
-    JSON.stringify(payload, null, 2),
-    'utf-8',
-  )
-  await fs.writeFile(
-    path.join(directory.snapshotsDir, 'latest.json'),
-    JSON.stringify(snapshot, null, 2),
-    'utf-8',
-  )
+  // 三份文件都走「临时文件 + rename」原子写：读方不会看到写到一半的截断 JSON。
+  // 顺序上把加载时的首选来源 latest.json 放到最后：前面的文件写失败时，磁盘上的
+  // latest.json 仍停留在上一个完整版本，不会出现新旧混杂。
   const stamp = exportedAt.replace(/[:.]/g, '-')
-  await fs.writeFile(
+  await writeFileAtomic(
     path.join(directory.snapshotsDir, `${stamp}.json`),
     JSON.stringify(snapshot, null, 2),
-    'utf-8',
+  )
+  await writeFileAtomic(
+    path.join(directory.rootPath, 'project.json'),
+    JSON.stringify(payload, null, 2),
+  )
+  await writeFileAtomic(
+    path.join(directory.snapshotsDir, 'latest.json'),
+    JSON.stringify(snapshot, null, 2),
   )
   // 每次保存追加一份全量时间戳快照，必须同步修剪否则无限膨胀；失败不影响保存流程。
   pruneCanvasSnapshots(directory.snapshotsDir).catch((error) => {
@@ -7478,13 +7479,20 @@ export function registerAllIpcHandlers(): void {
         const snapshot = JSON.parse(req.snapshotJson)
         if (snapshot?.project) snapshot.project.rootPath = directory.rootPath
         snapshotJson = JSON.stringify(snapshot)
+      } catch {
+        // 入参不是合法 JSON 时保持原样落库（历史行为，不因此让保存失败）。
+      }
+      // 目录文件是加载时的首选来源，必须先于 SQLite 写成功：文件写失败就让本次保存整体失败，
+      // 不能再把更新的快照写进 SQLite——否则加载时读到的 latest.json 仍是旧内容，会遮蔽新数据。
+      try {
         await writeCanvasProjectPackageFiles({
           projectId: req.projectId,
           rootPath: directory.rootPath,
           snapshotJson,
         })
       } catch (err) {
-        log.warn(`canvas:snapshot:save project files failed: ${String(err)}`)
+        log.error(`canvas:snapshot:save project files failed: ${String(err)}`)
+        throw err
       }
       projectRepo.upsert({
         id: req.projectId,

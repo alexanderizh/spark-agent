@@ -371,7 +371,10 @@ function dispatchDirty(projectId: string | null, dirty: boolean): void {
  * 导致「未落库的编辑被误清 dirty」。status==='deleted' 与无 board 被跳过的项目不在
  * attempted 中，flushPersist 据此保留它们的 dirty（避免静默吞掉未尝试落库的改动）。
  */
-async function persistAllProjects(db: CanvasDb): Promise<{
+async function persistAllProjects(
+  db: CanvasDb,
+  options?: { projectIds?: ReadonlySet<string> },
+): Promise<{
   attempted: Set<string>
   failed: Set<string>
 }> {
@@ -379,6 +382,8 @@ async function persistAllProjects(db: CanvasDb): Promise<{
   const failed = new Set<string>()
   for (const project of db.projects) {
     if (project.status === 'deleted') continue
+    // 指定项目集合时只落库这些项目（有未保存改动的项目），其余项目不做序列化与写盘。
+    if (options?.projectIds && !options.projectIds.has(project.id)) continue
     const boards = readProjectBoards(db, project.id)
     // 序列化激活板优先用用户上次选择（project.metadata.activeBoardId），
     // 否则回退到 isDefault / 第一个 board
@@ -439,10 +444,19 @@ async function flushPersist(): Promise<boolean> {
     flushHotPersist()
     // readDb 返回内存缓存引用；persistAllProjects 内部有跨 project 的 await，必须先克隆。
     const dbSnapshot = cloneDb(readDb())
+    // 只落库有未保存改动的项目；没有任何脏项目时保持全量落库（手动保存的兜底语义）。
+    // 脏集合必须在这里（进入队列后）读取：之前的落库可能刚清掉一批项目。
+    const dirtyAtStart = new Set(dirtyProjectIds)
     persistedVersions = projectMutationVersion.capture(
-      dbSnapshot.projects.map((project) => project.id),
+      (dirtyAtStart.size > 0
+        ? dbSnapshot.projects.filter((project) => dirtyAtStart.has(project.id))
+        : dbSnapshot.projects
+      ).map((project) => project.id),
     )
-    return persistAllProjects(dbSnapshot)
+    return persistAllProjects(
+      dbSnapshot,
+      dirtyAtStart.size > 0 ? { projectIds: dirtyAtStart } : undefined,
+    )
   })
   persistInFlight = run
   const { attempted, failed } = await run
@@ -892,19 +906,31 @@ function migrateCanvasTaskDiagnosticsInPlace(db: CanvasDb): void {
 /**
  * 写热存储并标记 dirty。
  *
- * 保守地把**所有非 deleted 项目**都加入 dirtyProjectIds。绝大多数写操作是针对当前打开
- * 的项目（编辑节点/连线/资产/任务等），而 dirty 的唯一消费方是当前画布工作区的
- * `isCanvasDirty(projectId)`（项目列表不显示 dirty 徽标），所以「多标」是不可见的过报，
- * 而「漏标」会吞掉未保存提醒——这里宁可过报。
+ * 不带 scope 时保守地把**所有非 deleted 项目**都加入 dirtyProjectIds。绝大多数写操作是
+ * 针对当前打开的项目，而 dirty 的唯一消费方是当前画布工作区的 `isCanvasDirty(projectId)`，
+ * 所以「多标」是不可见的过报，而「漏标」会吞掉未保存提醒——拿不准时宁可过报。
+ *
+ * 带 `scope.projectId` 时只标记这一个项目。**调用方必须保证本次写动只涉及该项目的数据**
+ * （节点 / 连线 / 资产 / 任务 / 画板均按 projectId 过滤）。只对经逐个核实的高频单项目路径
+ * 启用；跨项目操作（导入、整库重建、模板套用等）一律不带 scope。
+ * 这样一次编辑只会让当前项目变脏，保存时也只落库脏项目，而不是每次都序列化全部项目。
  *
  * 真正需要精准清 dirty 的落库/回滚操作（flushPersist / revertProject）和「单项目状态
  * 变更已先落库」的场景（deleteProject / updateProjectCover / openSnapshot 重载分支）
  * 走 writeHotDb(db, projectId, false) 按 projectId 精确清除。
  */
-function writeDb(db: CanvasDb): void {
+function writeDb(db: CanvasDb, scope?: { projectId: string }): void {
   // 热存储：能塞进 localStorage 就用 localStorage，装不下则转内存兜底（大文稿场景）。
   // SQLite 默认在手动保存或项目生命周期操作时写入；开启自动保存后也会通过 saveCanvas() 落库。
   persistHotDb(db)
+  if (scope) {
+    const project = db.projects.find((item) => item.id === scope.projectId)
+    if (!project || project.status === 'deleted') return
+    projectMutationVersion.mark(project.id)
+    dirtyProjectIds.add(project.id)
+    dispatchDirty(project.id, true)
+    return
+  }
   for (const project of db.projects) {
     if (project.status === 'deleted') continue
     projectMutationVersion.mark(project.id)
@@ -2283,7 +2309,7 @@ export const canvasApi = {
     if (!board) return
     board.viewport = viewport
     board.updatedAt = now()
-    writeDb(db)
+    writeDb(db, { projectId })
   },
 
   /**
@@ -3610,7 +3636,7 @@ export const canvasApi = {
     let groups = this.readShotGroups(db, projectId)
     groups = groups.filter((item) => item.id !== groupId)
     this.writeShotGroups(db, projectId, groups)
-    writeDb(db)
+    writeDb(db, { projectId })
     return { shotGroups: groups }
   },
 
@@ -3670,7 +3696,7 @@ export const canvasApi = {
       // 重排镜号
       group.segments.forEach((seg, idx) => (seg.index = idx + 1))
       this.writeShotGroups(db, projectId, groups)
-      writeDb(db)
+      writeDb(db, { projectId })
     }
     return { shotGroups: groups }
   },
@@ -4671,7 +4697,7 @@ export const canvasApi = {
     if (!result.changed) return
     db.nodes = result.nodes
     updateProjectCounts(db, projectId)
-    writeDb(db)
+    writeDb(db, { projectId })
   },
 
   async connectNodes(
@@ -4745,7 +4771,7 @@ export const canvasApi = {
     }
 
     updateProjectCounts(db, projectId)
-    writeDb(db)
+    writeDb(db, { projectId })
     return this.openSnapshot(projectId)
   },
 
@@ -4787,7 +4813,7 @@ export const canvasApi = {
     }
 
     updateProjectCounts(db, projectId)
-    writeDb(db)
+    writeDb(db, { projectId })
     return this.openSnapshot(projectId)
   },
 
@@ -4847,7 +4873,7 @@ export const canvasApi = {
       }
     })
     updateProjectCounts(db, projectId)
-    writeDb(db)
+    writeDb(db, { projectId })
     return this.openSnapshot(projectId)
   },
 
@@ -4963,7 +4989,7 @@ export const canvasApi = {
       }
     }
     updateProjectCounts(db, projectId)
-    writeDb(db)
+    writeDb(db, { projectId })
     return this.openSnapshot(projectId)
   },
 
@@ -5094,7 +5120,7 @@ export const canvasApi = {
       return next === task ? task : { ...next, updatedAt: at }
     })
     updateProjectCounts(db, projectId)
-    writeDb(db)
+    writeDb(db, { projectId })
 
     // 画布内删节点只做软删（hidden=true，可撤销），刻意不清理源文件：
     // 同一张图/视频可能被多个节点或分镜引用，单独删除节点只是「从画面移走」。
