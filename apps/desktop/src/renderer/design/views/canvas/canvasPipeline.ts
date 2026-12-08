@@ -8,6 +8,7 @@
  */
 
 import type {
+  CanvasEdge,
   CanvasNode,
   CanvasNodeData,
   CanvasOperationType,
@@ -148,6 +149,93 @@ export function collectDownstream(
     }
   }
   return [...visited]
+}
+
+// ─── 内容改动 → 生产状态联动（设计 §9.2 的落地接线）──────────────────────
+
+/** 会被下游消费的「内容」字段：改动它们意味着下游产物与上游不再一致。 */
+const PIPELINE_CONTENT_DATA_KEYS = ['text', 'prompt', 'promptDocument'] as const
+
+/** 生产状态联动的依赖边类型：与「确认上游」时的过期传播保持同一口径。 */
+const PRODUCTION_DEPENDENCY_EDGE_TYPES: ReadonlySet<CanvasEdge['type']> = new Set([
+  'used_as_input',
+  'generated',
+])
+
+function canvasDataValueEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (left == null || right == null) return false
+  if (typeof left !== 'object' || typeof right !== 'object') return false
+  try {
+    return JSON.stringify(left) === JSON.stringify(right)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 一次节点数据更新是否改动了会被下游消费的内容字段（正文 / 提示词 / 提示词文档）。
+ * 状态、进度、模型参数等非内容字段的更新不会触发生产状态联动。
+ */
+export function isCanvasContentDataUpdate(
+  prev: CanvasNodeData | undefined,
+  next: Partial<CanvasNodeData>,
+): boolean {
+  for (const key of PIPELINE_CONTENT_DATA_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(next, key)) continue
+    if (!canvasDataValueEqual(prev?.[key], next[key])) return true
+  }
+  return false
+}
+
+/**
+ * 内容改动对被改节点自身的影响：已确认的内容一旦变化，确认即失效，回落为草稿。
+ * 其余状态（草稿 / 过期 / 未进入状态机）保持不变。
+ */
+export function contentEditProductionStatePatch(
+  prev: CanvasNodeData | undefined,
+): Partial<CanvasNodeData> {
+  return prev?.productionState === 'confirmed' ? { productionState: 'draft' } : {}
+}
+
+/**
+ * 节点内容被改动后需要同步给下游的生产状态（纯函数，由 canvasApi 批量应用）。
+ *
+ * - 下游节点（沿 used_as_input / generated 依赖边可达）标为 stale，并记录是哪个上游导致的；
+ * - 已经是 stale 且来源已包含该上游的节点不再重复产出，避免上游每次保存都改写下游；
+ * - 已软删（hidden）的下游节点不处理。
+ *
+ * 历史：过期只在「确认上游」时传播，人工或 Agent 改稿后下游不会过期，
+ * 已确认的节点被改完后仍显示为已确认。
+ */
+export function planCanvasProductionStateSync(input: {
+  changedNodeId: string
+  nodes: ReadonlyArray<Pick<CanvasNode, 'id' | 'projectId' | 'hidden' | 'data'>>
+  edges: ReadonlyArray<Pick<CanvasEdge, 'projectId' | 'sourceNodeId' | 'targetNodeId' | 'type'>>
+}): Array<{ nodeId: string; data: Partial<CanvasNodeData> }> {
+  const changed = input.nodes.find((node) => node.id === input.changedNodeId)
+  if (!changed) return []
+  const dependencyEdges = input.edges
+    .filter(
+      (edge) =>
+        edge.projectId === changed.projectId && PRODUCTION_DEPENDENCY_EDGE_TYPES.has(edge.type),
+    )
+    .map((edge) => ({ source: edge.sourceNodeId, target: edge.targetNodeId }))
+  const updates: Array<{ nodeId: string; data: Partial<CanvasNodeData> }> = []
+  for (const downstreamId of collectDownstream(input.changedNodeId, dependencyEdges)) {
+    const node = input.nodes.find(
+      (item) => item.id === downstreamId && item.projectId === changed.projectId,
+    )
+    if (!node || node.hidden) continue
+    const patch = stalePatch(node.data, input.changedNodeId)
+    if (
+      node.data?.productionState === patch.productionState &&
+      canvasDataValueEqual(node.data?.staleFrom, patch.staleFrom)
+    )
+      continue
+    updates.push({ nodeId: downstreamId, data: patch })
+  }
+  return updates
 }
 
 // ─── 视觉总设定 Style Bible（设计 §S0）──────────────────────────────────────

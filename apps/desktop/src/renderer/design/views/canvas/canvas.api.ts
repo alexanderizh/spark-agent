@@ -49,6 +49,9 @@ import {
 import { writeCharacterSubviews, type FilmCharacterSubview } from './canvasCharacterLibrary'
 import type { FilmReference, FilmReferenceKind, ManuscriptChapterRef } from './canvasFilmTypes'
 import {
+  contentEditProductionStatePatch,
+  isCanvasContentDataUpdate,
+  planCanvasProductionStateSync,
   upsertManuscriptChapters,
   readManuscriptIndex,
   clearManuscriptIndex,
@@ -113,6 +116,11 @@ import { buildCanvasRetryInputRoles, pickCanvasPromptTaskFields } from './canvas
 import { executionOperationForCanvasMediaCapability } from './canvasMediaInputMode'
 import { resolveSavedOperationRunOverrides } from './canvasOperationRunOverrides'
 import { requestCanvasTaskRuntimeCancel, supersedeCanvasTask } from './canvasTaskSupersede'
+import {
+  applyShotSegmentSplit,
+  stripFilmAssetReferences,
+  unlinkCanvasNodesFromShot,
+} from './canvasFilmReferenceCascade'
 import { buildTaskInputFiles, canvasInputSourceBaseName } from './canvasTaskInputFiles'
 import { summarizeCanvasTaskInputFiles } from './canvasTaskInputDiagnostics'
 import {
@@ -3295,6 +3303,8 @@ export const canvasApi = {
     const db = readDb()
     const target = db.assets.find((item) => item.id === assetId && item.projectId === projectId)
     db.assets = db.assets.filter((item) => !(item.id === assetId && item.projectId === projectId))
+    // 同一笔删除内剥离指向该资产的引用：分镜片段的角色 / 场景 / 道具、其他资产的 references。
+    stripFilmAssetReferences(db, projectId, new Set([assetId]))
     updateProjectCounts(db, projectId)
     writeDb(db)
 
@@ -3638,6 +3648,8 @@ export const canvasApi = {
     let groups = this.readShotGroups(db, projectId)
     groups = groups.filter((item) => item.id !== groupId)
     this.writeShotGroups(db, projectId, groups)
+    // 已回链到该分组的画布节点保留，只解除回链。
+    unlinkCanvasNodesFromShot(db, projectId, { groupId }, now())
     writeDb(db, { projectId })
     return { shotGroups: groups }
   },
@@ -3698,9 +3710,30 @@ export const canvasApi = {
       // 重排镜号
       group.segments.forEach((seg, idx) => (seg.index = idx + 1))
       this.writeShotGroups(db, projectId, groups)
+      // 已回链到该片段的画布节点（关键帧 / 视频）保留，只解除回链。
+      unlinkCanvasNodesFromShot(db, projectId, { segmentId }, now())
       writeDb(db, { projectId })
     }
     return { shotGroups: groups }
+  },
+
+  /**
+   * 把一个分镜片段原位拆成多段（单次写库）。
+   * 第一段沿用原片段 id，已回链的画布节点不会断链；各段在原镜号位置依次排列。
+   */
+  async splitShotSegment(
+    projectId: string,
+    groupId: string,
+    segmentId: string,
+    parts: ReadonlyArray<Parameters<typeof applyShotSegmentSplit>[3][number]>,
+  ): Promise<{ shotGroups: ShotGroup[] }> {
+    const db = readDb()
+    const groups = this.readShotGroups(db, projectId)
+    const nextGroups = applyShotSegmentSplit(groups, groupId, segmentId, parts)
+    if (!nextGroups) return { shotGroups: groups }
+    this.writeShotGroups(db, projectId, nextGroups)
+    writeDb(db, { projectId })
+    return { shotGroups: nextGroups }
   },
 
   async createTextNode(input: {
@@ -4913,7 +4946,12 @@ export const canvasApi = {
   ): Promise<CanvasSnapshot> {
     if (updates.length === 0) return this.openSnapshot(projectId)
     const db = readDb()
-    for (const { nodeId, data, title } of updates) {
+    // 内容改动引发的生产状态联动（下游过期）追加到本批次末尾统一应用。
+    const pendingUpdates: typeof updates = [...updates]
+    for (let index = 0; index < pendingUpdates.length; index += 1) {
+      const pending = pendingUpdates[index]
+      if (!pending) continue
+      const { nodeId, data, title } = pending
       const nodeIndex = db.nodes.findIndex(
         (item) => item.id === nodeId && item.projectId === projectId,
       )
@@ -4921,6 +4959,29 @@ export const canvasApi = {
       if (!node) continue
       const at = nextEntityUpdatedAt(node.updatedAt)
       const nextData = { ...node.data, ...data }
+      if (isCanvasContentDataUpdate(node.data, data)) {
+        // 正文 / 提示词变了：自身的确认失效，依赖它的下游产物随之过期。
+        Object.assign(nextData, contentEditProductionStatePatch(node.data))
+        for (const sideEffect of planCanvasProductionStateSync({
+          changedNodeId: nodeId,
+          nodes: db.nodes,
+          edges: db.edges,
+        })) {
+          // 同一批次里尚未应用的该节点更新直接合并，避免重复改写与时间戳抖动。
+          const queuedPosition = pendingUpdates.findIndex(
+            (item, position) => position > index && item.nodeId === sideEffect.nodeId,
+          )
+          const queued = queuedPosition >= 0 ? pendingUpdates[queuedPosition] : undefined
+          if (queued) {
+            pendingUpdates[queuedPosition] = {
+              ...queued,
+              data: { ...queued.data, ...sideEffect.data },
+            }
+          } else {
+            pendingUpdates.push(sideEffect)
+          }
+        }
+      }
       if (node.data.nodeSequence !== undefined) {
         nextData.nodeSequence = node.data.nodeSequence
       } else {

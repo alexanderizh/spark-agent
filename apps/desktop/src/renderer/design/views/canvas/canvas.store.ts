@@ -1169,6 +1169,18 @@ export function useCanvasWorkspace(projectId: string) {
     [applyCanvasMutationSnapshot, projectId],
   )
 
+  const splitShotSegment = useCallback(
+    async (
+      groupId: string,
+      segmentId: string,
+      parts: Parameters<typeof canvasApi.splitShotSegment>[3],
+    ) => {
+      await canvasApi.splitShotSegment(projectId, groupId, segmentId, parts)
+      await applyCanvasMutationSnapshot(canvasApi.openSnapshot(projectId))
+    },
+    [applyCanvasMutationSnapshot, projectId],
+  )
+
   // ─── 操作节点（文档：AI 操作按类型分拆）─────────────────────────────────
   const createOperationNode = useCallback(
     async (input: {
@@ -1412,6 +1424,7 @@ export function useCanvasWorkspace(projectId: string) {
     createShotSegment,
     updateShotSegment,
     deleteShotSegment,
+    splitShotSegment,
     // 操作节点
     createOperationNode,
     retryOperationNode,

@@ -675,6 +675,7 @@ export function CanvasWorkspaceView({
     createShotSegment,
     updateShotSegment,
     deleteShotSegment,
+    splitShotSegment,
     createOperationNode,
     retryOperationNode,
     repollMediaTask,
@@ -8895,6 +8896,7 @@ export function CanvasWorkspaceView({
     createShotSegment,
     updateShotSegment,
     deleteShotSegment,
+    splitShotSegment,
   }
 
   return (

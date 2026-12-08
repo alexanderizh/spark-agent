@@ -14,6 +14,7 @@
  */
 
 import { readAssetKind, filmUid } from '../canvasFilmAssets'
+import { stripFilmAssetReferences } from '../canvasFilmReferenceCascade'
 import { removeDeletedCanvasNodeReferencesFromTask } from '../canvasNodeDeletion'
 import type { CanvasAsset, CanvasAssetType } from '../canvas.types'
 import { cleanupAssetsSourceFiles, logCanvasAssetCleanupWarning } from './assetFileCleanup'
@@ -299,6 +300,8 @@ export function createSnapshotAssetRepository(access: SnapshotAssetDbAccess): As
       db.assets = db.assets.filter(
         (item) => !(item.projectId === projectId && deletedAssetIdSet.has(item.id)),
       )
+      // 同一笔批删内剥离指向这些资产的引用（分镜片段的角色 / 场景 / 道具、其他资产的 references）。
+      stripFilmAssetReferences(db, projectId, deletedAssetIdSet)
       syncProjectCounts(db, projectId)
       access.writeDb(db)
 

@@ -225,6 +225,8 @@ export type FilmCenterHandlers = {
     patch: Partial<ShotSegment>,
   ) => Promise<void>
   deleteShotSegment: (groupId: string, segmentId: string) => Promise<void>
+  /** 把片段原位拆成多段：首段沿用原 id，已回链的画布节点不断链 */
+  splitShotSegment: (groupId: string, segmentId: string, parts: ShotSplitPart[]) => Promise<void>
 }
 
 export function CanvasFilmAssetCenter({
@@ -2764,12 +2766,8 @@ function ShotSegmentEditor({
     if (!splitTarget || splitPreview.length <= 1) return
     setSplitBusy(true)
     try {
-      for (const part of splitPreview) {
-        await handlers.createShotSegment(group.id, {
-          ...part,
-        })
-      }
-      await handlers.deleteShotSegment(group.id, splitTarget.id)
+      // 单次写库完成拆分：不再「新建片段 + 删除原片段」两步拼装（会丢原 id、把新段排到末尾）。
+      await handlers.splitShotSegment(group.id, splitTarget.id, splitPreview)
       message.success(translate('canvasFilmAsset.tpl51Desc', { count: splitPreview.length }))
       setSplitTarget(null)
     } catch (error) {
