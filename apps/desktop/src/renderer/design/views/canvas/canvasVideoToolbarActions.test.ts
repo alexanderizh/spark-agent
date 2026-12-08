@@ -11,9 +11,10 @@ describe('canvas video toolbar actions', () => {
 
     expect(source).toContain('const videoToolbarSourceNodeId =')
     expect(source).toContain("key: 'edit-video'")
-    expect(source).toContain("label: '视频编辑'")
+    // 文案已抽取到 i18n（canvasNode.t51=视频编辑 / t53=分离音频），断言 key 绑定。
+    expect(source).toContain("label: translate('canvasNode.t51')")
     expect(source).toContain("key: 'extract-audio'")
-    expect(source).toContain("label: '分离音频'")
+    expect(source).toContain("label: translate('canvasNode.t53')")
     expect(source).toContain("actions.createOperationChild(videoToolbarSourceNodeId, 'extract_audio')")
   })
 

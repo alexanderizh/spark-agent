@@ -59,8 +59,9 @@ describe('canvas pane context menu', () => {
   })
 
   it('renders deletion with the danger color for single and multi selection', () => {
+    // 文案已抽取到 i18n（canvasNode.t69=删除节点），断言 key 绑定。
     expect(nodeSource).toMatch(
-      /canvas-menu-item canvas-menu-item-danger[\s\S]*?<Icons\.Trash[\s\S]*?删除节点/,
+      /canvas-menu-item canvas-menu-item-danger[\s\S]*?<Icons\.Trash[\s\S]*?translate\('canvasNode\.t69'\)/,
     )
     expect(stageSource).toMatch(
       /className="canvas-menu-item-danger"[\s\S]*?onDeleteSelectedNodes\(\)/,
@@ -82,10 +83,10 @@ describe('canvas pane context menu', () => {
       /\.canvas-pane-context-menu,[\s\S]*?\.canvas-pane-context-submenu-panel,[\s\S]*?\.canvas-context-menu,[\s\S]*?\.canvas-context-submenu-panel,[\s\S]*?\.canvas-node-context-submenu-popup \.ant-dropdown-menu\s*\{[\s\S]*?background: var\(--canvas-context-menu-bg, var\(--panel, #303030\)\) !important;/,
     )
     expect(contextMenuStyles).toMatch(
-      /\.canvas-pane-context-menu button,[\s\S]*?\.canvas-node-context-menu\.ant-dropdown-menu \.ant-dropdown-menu-item[\s\S]*?min-height: 38px[\s\S]*?font-size: 14px/,
+      /\.canvas-pane-context-menu button,[\s\S]*?\.canvas-node-context-menu\.ant-dropdown-menu \.ant-dropdown-menu-item[\s\S]*?min-height: 38px[\s\S]*?font-size: var\(--font-md\)/,
     )
     expect(contextMenuStyles).toMatch(
-      /\.canvas-pane-context-submenu-panel button,[\s\S]*?\.canvas-node-context-submenu-popup \.ant-dropdown-menu \.ant-dropdown-menu-item[\s\S]*?height: 34px[\s\S]*?font-size: 13px/,
+      /\.canvas-pane-context-submenu-panel button,[\s\S]*?\.canvas-node-context-submenu-popup \.ant-dropdown-menu \.ant-dropdown-menu-item[\s\S]*?height: 34px[\s\S]*?font-size: var\(--font-base\)/,
     )
     expect(contextMenuStyles).toContain(
       '.canvas-pane-context-submenu-panel .canvas-pane-context-section-title',

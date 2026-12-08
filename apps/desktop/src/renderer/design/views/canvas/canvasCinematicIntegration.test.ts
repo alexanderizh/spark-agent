@@ -52,8 +52,12 @@ describe('canvas cinematic integration', () => {
     expect(tokens).toContain('--canvas-cinema-stage: #101010;')
     expect(tokens).toContain('--canvas-cinema-surface-1: #191919;')
     expect(tokens).toContain('--canvas-cinema-surface-2: #202020;')
-    expect(shell).toContain('background: rgba(20, 20, 20, 0.97);')
-    expect(shell).toContain('background: rgba(25, 25, 25, 0.72);')
+    // 2026-10 色值残留清理后，裸 rgba 已收编为 csh-ink 墨色 + 透明度混合；
+    // 断言改为校验 token 定义与混合写法，意图不变（header 使用近乎不透明的炭灰面）。
+    expect(shell).toContain('--csh-ink: #191919;')
+    expect(shell).toMatch(
+      /\.canvas-workspace-header\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--csh-ink\) 97%, transparent\);/s,
+    )
   })
 
   it('renders the product node chrome and labeled primary creation actions', () => {
@@ -97,7 +101,9 @@ describe('canvas cinematic integration', () => {
     expect(dock).not.toContain('shape="round"')
     expect(shell).toMatch(/\.canvas-bottom-dock\s*\{[\s\S]*?width:\s*44px;/)
     expect(shell).toMatch(/\.canvas-bottom-dock\s*\{[\s\S]*?backdrop-filter:\s*blur\(20px\)/)
-    expect(shell).toContain('background: rgba(25, 25, 25, 0.72);')
+    expect(shell).toMatch(
+      /\.canvas-bottom-dock\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--csh-ink\) 72%, transparent\);/s,
+    )
     expect(shell).toContain('.canvas-bottom-dock .ant-btn')
     expect(shell).toContain('width: 36px;')
     expect(shell).toContain('height: 36px;')
@@ -199,7 +205,10 @@ describe('canvas cinematic integration', () => {
     expect(shellStyles).toMatch(
       /platform-darwin[^{}]*& > \.canvas-workspace-header\s*\{[^}]*padding-left:\s*var\(--window-titlebar-safe-left\)/s,
     )
-    expect(shellStyles).toContain('padding: 0 14px 0 16px')
+    // 基础内边距已 token 化为对称的 --pad-lg（密度档可联动），不再写死像素。
+    expect(shellStyles).toMatch(
+      /\.canvas-workspace-header\s*\{[^}]*padding:\s*0 var\(--pad-lg\) 0 var\(--pad-lg\);/s,
+    )
   })
 
   it('keeps the save status readable and the Agent action at the standard control size', () => {
@@ -211,7 +220,7 @@ describe('canvas cinematic integration', () => {
       /\.canvas-toolbar-savetag\s*\{[^}]*min-width:\s*74px[^}]*flex:\s*0 0 auto[^}]*white-space:\s*nowrap/s,
     )
     expect(shellStyles).toMatch(
-      /\.canvas-toolbar \.canvas-toolbar-agent-button\s*\{[^}]*padding-inline:\s*8px/s,
+      /\.canvas-toolbar \.canvas-toolbar-agent-button\s*\{[^}]*padding-inline:\s*var\(--pad-sm\)/s,
     )
   })
 
@@ -264,7 +273,11 @@ describe('canvas cinematic integration', () => {
     expect(nodeStyles).toMatch(
       /\.canvas-node-image-overlay-footer\s*\{[\s\S]*?justify-content:\s*flex-end;/,
     )
-    expect(nodeStyles).toContain('background: linear-gradient(transparent, rgba(5, 7, 9, 0.84))')
+    // 渐变遮罩底色收编为 --cn-blue-9（原 rgba(5, 7, 9) 即 #050709），透明度不变。
+    expect(nodeStyles).toContain('--cn-blue-9: #050709;')
+    expect(nodeStyles).toMatch(
+      /\.canvas-node-image-overlay-footer\s*\{[^}]*background:\s*linear-gradient\(transparent, color-mix\(in srgb, var\(--cn-blue-9\) 84%, transparent\)\);/s,
+    )
     expect(nodeStyles).toMatch(
       /\.canvas-node\.canvas-node-image-full-bleed \.canvas-node-image\s*\{[\s\S]*?object-fit:\s*contain;/,
     )
@@ -295,13 +308,17 @@ describe('canvas cinematic integration', () => {
     expect(node).toContain(
       'className="canvas-node-media-action-group canvas-node-task-image-actions nodrag nopan"',
     )
-    expect(taskActions).toContain('aria-label="预览"')
-    expect(node).toContain('aria-label="提取子视图"')
-    expect(node).toContain('aria-label="展开产物"')
+    // 文案已抽取到 i18n 资源（canvasNode.t78=预览 / t60=提取子视图 / t50=展开产物 /
+    // tpl10Desc=删除当前产物 {{title}}），这里断言 key 绑定而非中文字面量。
+    expect(taskActions).toContain("aria-label={translate('canvasNode.t78')}")
+    expect(node).toContain("aria-label={translate('canvasNode.t60')}")
+    expect(node).toContain("aria-label={translate('canvasNode.t50')}")
     expect(taskActions).toContain('actions.expandOperationOutputs?.(node.id, [imageTaskOutput])')
     expect(taskActions).not.toContain('actions.expandOperationOutputs?.(node.id)')
     expect(node).toContain('onClick: () => actions.expandOperationOutputs?.(node.id),')
-    expect(node).toContain('aria-label={`删除当前产物 ${imageTaskOutput.title}`}')
+    expect(node).toContain(
+      "aria-label={translate('canvasNode.tpl10Desc', { title: imageTaskOutput.title })}",
+    )
     expect(node).toContain('actions.deleteOperationOutputs?.(node.id, [imageTaskOutput])')
     expect(node).toContain('overlayActions={operationTaskActions}')
     expect(node).toContain('canvas-node-task-image-actions')
@@ -327,9 +344,11 @@ describe('canvas cinematic integration', () => {
   it('keeps readable inset spacing on text nodes without affecting flat media frames', () => {
     const nodeStyles = readCanvasSource('./cinematic/nodes.less')
 
-    expect(nodeStyles).toMatch(/\.canvas-node-text\s*\{[^}]*padding:\s*14px 16px 18px/s)
     expect(nodeStyles).toMatch(
-      /\.canvas-node-text\.canvas-node-text-long\s*\{[^}]*padding:\s*18px 20px 22px/s,
+      /\.canvas-node-text\s*\{[^}]*padding:\s*var\(--pad-lg\) var\(--pad-lg\) var\(--pad-xl\);/s,
+    )
+    expect(nodeStyles).toMatch(
+      /\.canvas-node-text\.canvas-node-text-long\s*\{[^}]*padding:\s*var\(--pad-xl\) var\(--pad-xl\) 22px;/s,
     )
     expect(nodeStyles).toMatch(
       /\.canvas-node-media-full-bleed \.canvas-node-body\s*\{[^}]*inset:\s*0/s,
@@ -365,7 +384,7 @@ describe('canvas cinematic integration', () => {
     const windowTheme = readCanvasSource('./cinematic/window-theme.less')
 
     expect(windowTheme).toMatch(
-      /\.canvas-add-node-menu,[\s\S]*?\.canvas-dock-add-dropdown-panel\s*\{[\s\S]*?background: rgba\(255, 255, 255, 0\.98\);/,
+      /\.canvas-add-node-menu,[\s\S]*?\.canvas-dock-add-dropdown-panel\s*\{[\s\S]*?background:\s*color-mix\(in srgb, var\(--white\) 98%, transparent\);/,
     )
   })
 
@@ -383,7 +402,9 @@ describe('canvas cinematic integration', () => {
     expect(windowTheme).toContain(
       "html[data-theme='light']:has(.canvas-window-standalone.theme-light)",
     )
-    expect(windowTheme).toContain('--canvas-context-menu-bg: rgba(255, 255, 255, 0.98);')
+    expect(windowTheme).toContain(
+      '--canvas-context-menu-bg: color-mix(in srgb, var(--white) 98%, transparent);',
+    )
   })
 
   it('renders a functional empty-canvas creation surface', () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { resolveProviderContextWindow } from '@spark/shared'
 import {
   buildCanvasTextRawResponse,
   CANVAS_TEXT_CONTEXT_SAFETY_TOKENS,
@@ -47,7 +48,9 @@ describe('canvasTextTaskDiagnostics', () => {
     })
 
     expect(budget.source).toBe('task_default')
-    expect(budget.contextWindow).toBe(200_000)
+    // 未显式指定时窗口取 Provider 默认回落值（2026-09 由 200K 提升到 256K），
+    // 断言跟随同一事实源，避免默认值调整后这里再次过期。
+    expect(budget.contextWindow).toBe(resolveProviderContextWindow())
     expect(budget.maxTokens).toBe(CANVAS_TEXT_OUTPUT_TIERS.standard)
   })
 

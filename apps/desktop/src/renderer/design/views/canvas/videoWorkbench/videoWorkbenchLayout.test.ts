@@ -52,8 +52,9 @@ describe('video workbench layout', () => {
     expect(timelineStyles).toMatch(
       /@container video-workbench-timeline \(min-width:\s*761px\) and \(max-width:\s*1040px\)\s*{[\s\S]*?\.vwb-mt-toolbar-group:not\(\.is-secondary\)\s*{[\s\S]*?\.ant-btn\s*{[^}]*width:\s*30px;[^}]*min-width:\s*30px;/s,
     )
+    // 内边距与字号已 token 化（--pad-xs=6px / --font-xs=11px），断言 token 而非裸像素。
     expect(timelineStyles).toMatch(
-      /@container video-workbench-timeline \(max-width:\s*520px\)\s*{[\s\S]*?\.vwb-mt-toolbar-group\.is-secondary \.ant-btn\s*{[^}]*padding-inline:\s*6px;[^}]*font-size:\s*11px;/s,
+      /@container video-workbench-timeline \(max-width:\s*520px\)\s*{[\s\S]*?\.vwb-mt-toolbar-group\.is-secondary \.ant-btn\s*{[^}]*padding-inline:\s*var\(--pad-xs\);[^}]*font-size:\s*var\(--font-xs\);/s,
     )
     expect(timelineStyles).not.toMatch(
       /\.vwb-mt-toolbar-group\.is-secondary \.ant-btn span:not\(\.ant-btn-icon\)\s*{[^}]*display:\s*none;/s,

@@ -26,9 +26,12 @@ describe('canvas collapsible group integration', () => {
     expect(nodeSource).toContain('canvas-node-collapsed-group')
     expect(nodeSource).toContain("import { CanvasCollapsedGroup } from './CanvasCollapsedGroup'")
     expect(nodeSource).toContain('<CanvasCollapsedGroup')
-    expect(nodeSource).toContain("collapsedGroupPresentation ? '展开编组' : '折叠编组'")
+    // 文案已抽取到 i18n（canvasNode.t73=展开编组 / t74=折叠编组），断言 key 绑定。
+    expect(nodeSource).toContain(
+      "collapsedGroupPresentation ? translate('canvasNode.t73') : translate('canvasNode.t74')",
+    )
     expect(nodeSource).toContain('collapsed: !collapsedGroupPresentation')
-    expect(nodeSource).toContain('aria-label="折叠编组"')
+    expect(nodeSource).toContain("aria-label={translate('canvasNode.t74')}")
     expect(nodeSource).toContain("actions.updateNodeData?.(node.id, { collapsed: true })")
     expect(nodeSource).toContain('actions.editNode(node.id)')
     expect(collapsedGroupSource).toContain('viewBox="0 0 420 360"')

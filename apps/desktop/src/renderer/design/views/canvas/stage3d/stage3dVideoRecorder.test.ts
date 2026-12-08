@@ -38,6 +38,12 @@ const SIZE = { width: 640, height: 360 }
 beforeEach(() => {
   MockMediaRecorder.instances = []
   vi.stubGlobal('MediaRecorder', MockMediaRecorder)
+  // jsdom 不实现 canvas 2D 上下文（getContext 返回 null）；录制器只校验上下文存在、
+  // 不在录制模块里绘制，所以给一个最小占位对象即可，避免误触「无法创建离屏录制画布」防御。
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    value: () => ({ canvas: null }),
+  })
   Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', {
     configurable: true,
     value: () => ({
@@ -49,6 +55,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  delete (HTMLCanvasElement.prototype as { getContext?: unknown }).getContext
   delete (HTMLCanvasElement.prototype as { captureStream?: unknown }).captureStream
 })
 

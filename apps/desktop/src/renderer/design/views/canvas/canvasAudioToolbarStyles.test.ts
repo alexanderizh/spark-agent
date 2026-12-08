@@ -35,8 +35,9 @@ describe('canvas audio toolbar overflow styles', () => {
     const presentation = readSource('./audioNode/CanvasAudioNodePresentation.tsx')
     const node = readSource('./CanvasNode.tsx')
 
+    // 圆角与面板底色均走 design token（--r-pill 即 999px），不再出现裸像素/色值。
     expect(styles).toMatch(
-      /\.canvas-node-toolbar-surface\s*\{[\s\S]*?border-radius:\s*999px\s*;[\s\S]*?background:\s*var\(--panel-elev/,
+      /\.canvas-node-toolbar-surface\s*\{[\s\S]*?border-radius:\s*var\(--r-pill\)\s*;[\s\S]*?background:\s*var\(--panel-elev/,
     )
     expect(styles).not.toContain('.canvas-node-audio-chips')
     expect(presentation).not.toContain('canvas-node-audio-chips')
