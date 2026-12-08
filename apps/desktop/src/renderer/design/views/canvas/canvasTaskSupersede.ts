@@ -1,6 +1,6 @@
 import { createLogger } from '@spark/shared'
 
-import type { CanvasEdge, CanvasTask } from './canvas.types'
+import type { CanvasEdge, CanvasNode, CanvasTask } from './canvas.types'
 
 const logger = createLogger('canvas-task-runtime-cancel')
 
@@ -42,17 +42,43 @@ export function isCanvasTaskSupersedable(task: Pick<CanvasTask, 'status'>): bool
 }
 
 /**
- * 重新运行时顶替旧任务：先让 runtime 中止在途请求，再从本地库移除任务记录与其连线。
+ * 重新运行时会顶替的旧任务：节点当前关联、尚未结束且还没有任何产物的任务。
  *
- * 历史实现直接删除记录、不取消底层请求：被顶替的任务继续消耗额度，其结果事件回来后
- * 找不到任务而成为孤儿；对于执行中的任务用户也完全无感。
+ * 已经产出结果的旧任务不算——重跑是在它之后再出一份，而不是替换它。
  */
-export async function supersedeCanvasTask(
+export function findCanvasSupersededTask(
   db: CanvasTaskStoreSlice,
-  task: CanvasTask | undefined | null,
-): Promise<void> {
-  if (!task) return
-  if (isCanvasTaskSupersedable(task)) await requestCanvasTaskRuntimeCancel(task)
+  projectId: string,
+  bindNode: Pick<CanvasNode, 'taskId'> | null | undefined,
+): CanvasTask | null {
+  if (bindNode?.taskId == null) return null
+  const task = db.tasks.find((item) => item.id === bindNode.taskId && item.projectId === projectId)
+  if (!task || !isCanvasTaskSupersedable(task)) return null
+  return task.outputNodeIds.length === 0 && task.outputAssetIds.length === 0 ? task : null
+}
+
+/**
+ * 登记新任务，并在同一同步段内摘除被它顶替的旧任务记录；调用方随后立即落库。
+ *
+ * 两者之间不能有 await：并发的第二次运行会在「旧任务已摘、新任务未登记」的窗口里读不到
+ * 任何在途任务而照常提交，最终两个任务同时执行。runtime 取消由调用方在落库之后另行进行
+ * （见 `requestCanvasTaskRuntimeCancel`），尽力而为、不改变本地的顶替结果。
+ */
+export function registerCanvasTaskWithSupersede(
+  db: CanvasTaskStoreSlice,
+  task: CanvasTask,
+  inputEdges: readonly CanvasEdge[],
+  supersededTask: CanvasTask | null,
+): void {
+  db.tasks.push(task)
+  db.edges.push(...inputEdges)
+  if (supersededTask) dropCanvasTaskRecords(db, supersededTask)
+}
+
+/**
+ * 从本地库摘除任务记录与其连线（同步，不让出执行权）。
+ */
+export function dropCanvasTaskRecords(db: CanvasTaskStoreSlice, task: CanvasTask): void {
   db.tasks = db.tasks.filter((item) => item.id !== task.id)
   db.edges = db.edges.filter((edge) => edge.taskId !== task.id)
 }

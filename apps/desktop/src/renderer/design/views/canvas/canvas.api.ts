@@ -115,8 +115,13 @@ import type {
 import { buildCanvasRetryInputRoles, pickCanvasPromptTaskFields } from './canvasPromptTaskFields'
 import { executionOperationForCanvasMediaCapability } from './canvasMediaInputMode'
 import { resolveSavedOperationRunOverrides } from './canvasOperationRunOverrides'
-import { requestCanvasTaskRuntimeCancel, supersedeCanvasTask } from './canvasTaskSupersede'
 import {
+  findCanvasSupersededTask,
+  registerCanvasTaskWithSupersede,
+  requestCanvasTaskRuntimeCancel,
+} from './canvasTaskSupersede'
+import { withCanvasNodeRunLock } from './canvasNodeRunLock'
+import type { CanvasBoardRestoreSnapshot } from './canvasHistoryEntry'
 import {
   applyShotSegmentSplit,
   stripFilmAssetReferences,
@@ -1820,6 +1825,25 @@ export const canvasAssetRepository: AssetRepository = createSnapshotAssetReposit
   readDb,
   writeDb,
 })
+
+/** runOperationNode 的入参（公开入口与不带锁的内部入口共用）。 */
+type CanvasRunOperationNodeParams = {
+  prompt: string
+  negativePrompt?: string
+  inputNodeIds?: string[]
+  inputAssetIds?: string[]
+  inputFiles?: CanvasMediaTaskInputFile[]
+  agentId?: string
+  providerProfileId?: string
+  manifestId?: string
+  modelId?: string
+  reasoningEffort?: SessionReasoningEffort
+  modelParams?: Record<string, unknown>
+  skipParameterValidation?: boolean
+  skillIds?: string[]
+  userPrompt?: string
+  shotScriptConfig?: ShotScriptConfig
+} & CanvasPromptTaskFields
 
 export const canvasApi = {
   async listProjects(includeDeleted = false): Promise<CanvasProject[]> {
@@ -5855,6 +5879,20 @@ export const canvasApi = {
       runtimeSource?: 'current-node' | 'original-task'
     },
   ): Promise<CanvasSnapshot> {
+    return withCanvasNodeRunLock(projectId, nodeId, () =>
+      this.retryOperationNodeUnlocked(projectId, nodeId, options),
+    )
+  },
+
+  /** 内部入口：不经同节点提交锁，外部一律走 `retryOperationNode`。 */
+  async retryOperationNodeUnlocked(
+    projectId: string,
+    nodeId: string,
+    options?: {
+      sourceTaskId?: string
+      runtimeSource?: 'current-node' | 'original-task'
+    },
+  ): Promise<CanvasSnapshot> {
     const db = readDb()
     const node = db.nodes.find((n) => n.id === nodeId && n.projectId === projectId && !n.hidden)
     if (!node || (!node.taskId && !options?.sourceTaskId))
@@ -5998,23 +6036,18 @@ export const canvasApi = {
   async runOperationNode(
     projectId: string,
     nodeId: string,
-    params: {
-      prompt: string
-      negativePrompt?: string
-      inputNodeIds?: string[]
-      inputAssetIds?: string[]
-      inputFiles?: CanvasMediaTaskInputFile[]
-      agentId?: string
-      providerProfileId?: string
-      manifestId?: string
-      modelId?: string
-      reasoningEffort?: SessionReasoningEffort
-      modelParams?: Record<string, unknown>
-      skipParameterValidation?: boolean
-      skillIds?: string[]
-      userPrompt?: string
-      shotScriptConfig?: ShotScriptConfig
-    } & CanvasPromptTaskFields,
+    params: CanvasRunOperationNodeParams,
+  ): Promise<CanvasSnapshot> {
+    return withCanvasNodeRunLock(projectId, nodeId, () =>
+      this.runOperationNodeUnlocked(projectId, nodeId, params),
+    )
+  },
+
+  /** 内部入口：不经同节点提交锁，外部一律走 `runOperationNode`。 */
+  async runOperationNodeUnlocked(
+    projectId: string,
+    nodeId: string,
+    params: CanvasRunOperationNodeParams,
   ): Promise<CanvasSnapshot> {
     const db = readDb()
     const node = db.nodes.find((n) => n.id === nodeId && n.projectId === projectId && !n.hidden)
@@ -6678,17 +6711,7 @@ export const canvasApi = {
     const defaultTaskTitle =
       request.taskTitle ?? canvasNodeTypeLabel(request.operation as CanvasNodeType)
     let taskNode: CanvasNode
-    const supersededTask =
-      bindNode?.taskId != null
-        ? (db.tasks.find(
-            (item) =>
-              item.id === bindNode.taskId &&
-              item.projectId === projectId &&
-              (item.status === 'pending' || item.status === 'running') &&
-              item.outputNodeIds.length === 0 &&
-              item.outputAssetIds.length === 0,
-          ) ?? null)
-        : null
+    const supersededTask = findCanvasSupersededTask(db, projectId, bindNode)
     if (bindNode) {
       const containerOperation = (bindNode.data.operation ?? bindNode.type) as CanvasOperationType
       bindNode.data = { ...bindNode.data, ...taskNodeData, operation: containerOperation }
@@ -6721,8 +6744,6 @@ export const canvasApi = {
       })
       db.nodes.push(taskNode)
     }
-    // 顶替执行中的旧任务：先让 runtime 中止在途请求，再移除本地记录与连线。
-    if (supersededTask) await supersedeCanvasTask(db, supersededTask)
     const task: CanvasTask = {
       id: taskId,
       projectId,
@@ -6772,11 +6793,13 @@ export const canvasApi = {
         createdAt: at,
       }),
     )
-    db.tasks.push(task)
-    db.edges.push(...inputEdges)
+    // 登记新任务与摘除被顶替的旧任务在同一同步段完成（见 registerCanvasTaskWithSupersede）。
+    registerCanvasTaskWithSupersede(db, task, inputEdges, supersededTask)
     updateProjectCounts(db, projectId)
     writeDb(db)
     if (options?.createdTaskRef != null) options.createdTaskRef.taskId = taskId
+    // 落库之后再通知 runtime 中止在途请求：尽力而为，不改变本地的顶替结果。
+    if (supersededTask) await requestCanvasTaskRuntimeCancel(supersededTask)
 
     // 调 IPC（API key 只在主进程）
     const ipcRequest: CanvasMediaTaskCreateRequest = {
@@ -6921,17 +6944,7 @@ export const canvasApi = {
     const defaultTaskTitle =
       request.taskTitle ?? canvasNodeTypeLabel(request.operation as CanvasNodeType)
     let taskNode: CanvasNode
-    const supersededTask =
-      bindNode?.taskId != null
-        ? (db.tasks.find(
-            (item) =>
-              item.id === bindNode.taskId &&
-              item.projectId === projectId &&
-              (item.status === 'pending' || item.status === 'running') &&
-              item.outputNodeIds.length === 0 &&
-              item.outputAssetIds.length === 0,
-          ) ?? null)
-        : null
+    const supersededTask = findCanvasSupersededTask(db, projectId, bindNode)
     if (bindNode) {
       bindNode.data = { ...bindNode.data, ...taskNodeData }
       syncCanvasNodeRuntimeData(bindNode.data, request)
@@ -6967,8 +6980,6 @@ export const canvasApi = {
       })
       db.nodes.push(taskNode)
     }
-    // 顶替执行中的旧任务：先让 runtime 中止在途请求，再移除本地记录与连线。
-    if (supersededTask) await supersedeCanvasTask(db, supersededTask)
     const task: CanvasTask = {
       id: taskId,
       projectId,
@@ -7019,10 +7030,12 @@ export const canvasApi = {
         createdAt: at,
       }),
     )
-    db.tasks.push(task)
-    db.edges.push(...inputEdges)
+    // 登记新任务与摘除被顶替的旧任务在同一同步段完成（见 registerCanvasTaskWithSupersede）。
+    registerCanvasTaskWithSupersede(db, task, inputEdges, supersededTask)
     updateProjectCounts(db, projectId)
     writeDb(db)
+    // 落库之后再通知 runtime 中止在途请求：尽力而为，不改变本地的顶替结果。
+    if (supersededTask) await requestCanvasTaskRuntimeCancel(supersededTask)
 
     // 后台模式：先返回 running 快照，任务节点进入「运行中」；完成后由
     // stream:canvas:text-task 回写（store 监听 → applyTextTaskResult），不再阻塞面板。

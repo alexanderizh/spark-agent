@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CanvasEdge, CanvasTask } from './canvas.types'
 import {
+  findCanvasSupersededTask,
   isCanvasTaskSupersedable,
+  registerCanvasTaskWithSupersede,
   requestCanvasTaskRuntimeCancel,
-  supersedeCanvasTask,
 } from './canvasTaskSupersede'
 
 const at = '2026-12-07T00:00:00.000Z'
@@ -107,47 +108,61 @@ describe('requestCanvasTaskRuntimeCancel', () => {
   })
 })
 
-describe('supersedeCanvasTask', () => {
-  beforeEach(() => {
-    Object.assign(window, {
-      spark: { invoke: vi.fn().mockImplementation(() => Promise.resolve({ success: true })) },
-    })
+describe('findCanvasSupersededTask', () => {
+  it('returns the task bound to the node while it is active and has no output', () => {
+    const db = {
+      tasks: [task({ id: 'running' }), task({ id: 'pending', status: 'pending' })],
+      edges: [],
+    }
+
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'running' })?.id).toBe('running')
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'pending' })?.id).toBe('pending')
   })
 
-  it('cancels an active task at the runtime before dropping its record and edges', async () => {
+  it('ignores finished tasks, tasks with output, other projects and unbound nodes', () => {
+    const db = {
+      tasks: [
+        task({ id: 'done', status: 'completed' }),
+        task({ id: 'failed', status: 'failed' }),
+        task({ id: 'cancelled', status: 'cancelled' }),
+        task({ id: 'produced', outputNodeIds: ['node-1'] }),
+        task({ id: 'foreign', projectId: 'project-2' }),
+      ],
+      edges: [],
+    }
+
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'done' })).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'failed' })).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'cancelled' })).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'produced' })).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'foreign' })).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: 'missing' })).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', { taskId: null })).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', null)).toBeNull()
+    expect(findCanvasSupersededTask(db, 'project-1', undefined)).toBeNull()
+  })
+})
+
+describe('registerCanvasTaskWithSupersede', () => {
+  it('registers the new task and drops the superseded record and edges in one synchronous step', () => {
     const db = {
       tasks: [task({ id: 'old', runtimeTaskId: 'rt-old' }), task({ id: 'keep' })],
       edges: [edge('old'), edge('keep')],
     }
 
-    await supersedeCanvasTask(db, db.tasks[0])
+    registerCanvasTaskWithSupersede(db, task({ id: 'new' }), [edge('new')], db.tasks[0] ?? null)
 
-    expect(window.spark.invoke).toHaveBeenCalledWith('canvas:task:cancel-media', {
-      runtimeTaskId: 'rt-old',
-    })
-    expect(db.tasks.map((item) => item.id)).toEqual(['keep'])
-    expect(db.edges.map((item) => item.taskId)).toEqual(['keep'])
+    expect(db.tasks.map((item) => item.id)).toEqual(['keep', 'new'])
+    expect(db.edges.map((item) => item.taskId)).toEqual(['keep', 'new'])
   })
 
-  it('does not call the runtime for a task that already finished', async () => {
-    const db = {
-      tasks: [task({ id: 'done', status: 'completed', runtimeTaskId: 'rt-done' })],
-      edges: [],
-    }
+  it('only registers the new task when there is nothing to supersede', () => {
+    const db = { tasks: [task({ id: 'keep' })], edges: [edge('keep')] }
 
-    await supersedeCanvasTask(db, db.tasks[0])
+    registerCanvasTaskWithSupersede(db, task({ id: 'new' }), [edge('new')], null)
 
-    expect(window.spark.invoke).not.toHaveBeenCalled()
-    expect(db.tasks).toHaveLength(0)
-  })
-
-  it('is a no-op for a missing task', async () => {
-    const db = { tasks: [task({ id: 'keep' })], edges: [] }
-
-    await supersedeCanvasTask(db, null)
-    await supersedeCanvasTask(db, undefined)
-
-    expect(db.tasks).toHaveLength(1)
+    expect(db.tasks.map((item) => item.id)).toEqual(['keep', 'new'])
+    expect(db.edges.map((item) => item.taskId)).toEqual(['keep', 'new'])
   })
 
   it('exposes the supersedable status rule', () => {
