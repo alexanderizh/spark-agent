@@ -23,7 +23,7 @@ import { createLogger, normalizeEduAssetUrl } from '@spark/shared'
 import { Icons } from '../../Icons'
 import { translate, useI18n } from '../../i18n'
 import { MarkdownText } from '../chat/ChatMarkdown'
-import { canvasFlowNodeDataEqual } from './canvasStageNodeSync'
+import { canvasFlowNodeDataEqual, showsCanvasSingleSelectionChrome } from './canvasStageNodeSync'
 import { canCopyNodeContent, copyNodeContentToClipboard } from './canvasClipboard'
 import {
   calculateCanvasContextMenuAnchorSpace,
@@ -2263,5 +2263,12 @@ function canvasNodePropsEqual(prev: NodeProps, next: NodeProps): boolean {
   if (prev.selected !== next.selected) return false
   if ((prev.width ?? 0) !== (next.width ?? 0)) return false
   if ((prev.height ?? 0) !== (next.height ?? 0)) return false
+  // 被选中的节点只在「单选 ↔ 多选」切换时需要重渲染；未选中节点与选中数量无关。
+  if (
+    prev.selected &&
+    showsCanvasSingleSelectionChrome(true, prev.data as CanvasFlowNodeData) !==
+      showsCanvasSingleSelectionChrome(true, next.data as CanvasFlowNodeData)
+  )
+    return false
   return canvasFlowNodeDataEqual(prev.data as CanvasFlowNodeData, next.data as CanvasFlowNodeData)
 }

@@ -20,6 +20,18 @@ function canvasNodeFingerprint(node: SparkCanvasNode): string {
   ].join('|')
 }
 
+/**
+ * 节点渲染只关心一种选中组合：**自己被选中且当前是单选**（CanvasNode 用它决定是否渲染
+ * 单选操作栏）。未选中的节点与「一共选了几个」无关，所以相等性比较只看这个组合——
+ * 否则每次点选 / 框选改变数量，全部节点都会被判定为变更而整体重渲染。
+ */
+export function showsCanvasSingleSelectionChrome(
+  selected: boolean | undefined,
+  data: Pick<CanvasFlowNodeData, 'selectedNodeCount'>,
+): boolean {
+  return selected === true && (data.selectedNodeCount ?? 1) < 2
+}
+
 export function flowNodeContentEqual(
   prev: Node<CanvasFlowNodeData>,
   next: Node<CanvasFlowNodeData>,
@@ -36,7 +48,11 @@ export function flowNodeContentEqual(
   const nextHeight = typeof next.height === 'number' ? next.height : 0
   if (prevWidth !== nextWidth || prevHeight !== nextHeight) return false
   if (prev.data.actions !== next.data.actions) return false
-  if (prev.data.selectedNodeCount !== next.data.selectedNodeCount) return false
+  if (
+    showsCanvasSingleSelectionChrome(prev.selected, prev.data) !==
+    showsCanvasSingleSelectionChrome(next.selected, next.data)
+  )
+    return false
   if (prev.data.lineage !== next.data.lineage) return false
   if (prev.data.operationRunsFingerprint !== next.data.operationRunsFingerprint) return false
   if (prev.data.isGeneratedOutput !== next.data.isGeneratedOutput) return false
@@ -78,12 +94,18 @@ export function mergeFlowNodes(
   return changed ? merged : prevNodes
 }
 
+/**
+ * 组件 memo 比较用的数据相等性。
+ *
+ * 注意：这里**不**比较 `selectedNodeCount`。节点只在「被选中」时才关心选中数量是否 < 2，
+ * 调用方（`canvasNodePropsEqual`）掌握 `selected`，负责用 `showsCanvasSingleSelectionChrome`
+ * 做组合判定；在数据层直接比数量会让未选中节点也跟着重渲染。
+ */
 export function canvasFlowNodeDataEqual(
   prev: CanvasFlowNodeData,
   next: CanvasFlowNodeData,
 ): boolean {
   if (prev.actions !== next.actions) return false
-  if (prev.selectedNodeCount !== next.selectedNodeCount) return false
   if (
     prev.assetKinds?.length !== next.assetKinds?.length ||
     prev.assetKinds?.some((kind, index) => kind !== next.assetKinds?.[index])
