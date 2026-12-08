@@ -111,6 +111,8 @@ import type {
 } from '@spark/protocol'
 import { buildCanvasRetryInputRoles, pickCanvasPromptTaskFields } from './canvasPromptTaskFields'
 import { executionOperationForCanvasMediaCapability } from './canvasMediaInputMode'
+import { resolveSavedOperationRunOverrides } from './canvasOperationRunOverrides'
+import { requestCanvasTaskRuntimeCancel, supersedeCanvasTask } from './canvasTaskSupersede'
 import { buildTaskInputFiles, canvasInputSourceBaseName } from './canvasTaskInputFiles'
 import { summarizeCanvasTaskInputFiles } from './canvasTaskInputDiagnostics'
 import {
@@ -5321,6 +5323,8 @@ export const canvasApi = {
         ? db.tasks.find((item) => item.id === bindNode.taskId && item.projectId === projectId)
         : null
       if (previousTask && previousTask.status === 'pending') {
+        // 顶替排队中的旧任务前先通知 runtime 取消，避免其底层请求继续执行。
+        await requestCanvasTaskRuntimeCancel(previousTask)
         db.tasks = db.tasks.filter((item) => item.id !== previousTask.id)
       }
       db.edges = db.edges.filter(
@@ -5970,11 +5974,15 @@ export const canvasApi = {
       oldOutputs.length > 0
         ? Math.max(...oldOutputs.map((n) => n.x + n.width)) + 60
         : node.x + node.width + 60
-    const existingReasoningEffort = node.taskId
-      ? db.tasks.find((item) => item.id === node.taskId && item.projectId === projectId)
-          ?.reasoningEffort
-      : undefined
-    const reasoningEffort = params.reasoningEffort ?? existingReasoningEffort ?? undefined
+    // 运行时入参省略的字段回落节点保存值，再回落节点当前关联任务的值（与 UI 批量运行的
+    // 取值顺序一致）；UI 路径总是传全量参数，不受影响。
+    const savedOverrides = resolveSavedOperationRunOverrides({
+      node,
+      previousTask: node.taskId
+        ? (db.tasks.find((item) => item.id === node.taskId && item.projectId === projectId) ?? null)
+        : null,
+    })
+    const reasoningEffort = params.reasoningEffort ?? savedOverrides.reasoningEffort
     const nodeOperation = (node.data.operation ?? node.type) as CanvasOperationType
     // B2: 标准 UI 路径下 params.inputFiles 为 undefined，参考图数量只能从 inputBindings 统计。
     // image.edit capability 按参考图数量反推 image_edit(单图) / image_compose(多图)。
@@ -5995,7 +6003,10 @@ export const canvasApi = {
     const taskPipelineRole =
       node.data.pipelineRole ??
       (presetTargetId !== operation ? node.data.outputPipelineRole : undefined)
-    const modelParams = mergeCanvasPresetTargetModelParams(presetTargetId, params.modelParams)
+    const modelParams = mergeCanvasPresetTargetModelParams(
+      presetTargetId,
+      params.modelParams ?? savedOverrides.modelParams,
+    )
     const sanitizedSystemPrompt = sanitizeLegacyCanvasSystemPrompt({
       operation,
       targetId: presetTargetId,
@@ -6010,12 +6021,16 @@ export const canvasApi = {
       presetTargetId,
     )
     if (!normalizedSystemPrompt && node.data.systemPrompt) delete node.data.systemPrompt
+    const negativePrompt = params.negativePrompt ?? savedOverrides.negativePrompt
+    const agentId = params.agentId ?? savedOverrides.agentId
+    const manifestId = params.manifestId ?? savedOverrides.manifestId
+    const modelId = params.modelId ?? savedOverrides.modelId
     let request: Omit<CreateCanvasTaskRequest, 'boardId'> & {
       inputFiles?: CanvasMediaTaskInputFile[]
     } = {
       operation,
       prompt: params.prompt,
-      ...(params.negativePrompt ? { negativePrompt: params.negativePrompt } : {}),
+      ...(negativePrompt ? { negativePrompt } : {}),
       inputNodeIds,
       ...(inputAssetIds.length > 0 ? { inputAssetIds } : {}),
       ...(params.inputFiles ? { inputFiles: params.inputFiles } : {}),
@@ -6024,10 +6039,10 @@ export const canvasApi = {
       ...(taskPipelineRole ? { taskPipelineRole } : {}),
       ...(node.data.outputPipelineRole ? { outputPipelineRole: node.data.outputPipelineRole } : {}),
       ...(node.data.outputTitle ? { outputTitle: node.data.outputTitle } : {}),
-      ...(params.agentId ? { agentId: params.agentId } : {}),
+      ...(agentId ? { agentId } : {}),
       ...(providerProfileId ? { providerProfileId } : {}),
-      ...(params.manifestId ? { manifestId: params.manifestId } : {}),
-      ...(params.modelId ? { modelId: params.modelId } : {}),
+      ...(manifestId ? { manifestId } : {}),
+      ...(modelId ? { modelId } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(Object.keys(modelParams).length > 0 ? { modelParams } : {}),
       ...(params.skipParameterValidation === true ? { skipParameterValidation: true } : {}),
@@ -6059,6 +6074,8 @@ export const canvasApi = {
         ? db.tasks.find((item) => item.id === node.taskId && item.projectId === projectId)
         : null
       if (previousTask && previousTask.status === 'pending') {
+        // 顶替排队中的旧任务前先通知 runtime 取消，避免其底层请求继续执行。
+        await requestCanvasTaskRuntimeCancel(previousTask)
         db.tasks = db.tasks.filter((item) => item.id !== previousTask.id)
       }
       writeDb(db)
@@ -6126,30 +6143,7 @@ export const canvasApi = {
 
     // runtime 取消尽力而为：无论返回什么状态、是否抛错，本地都继续走强制标记 cancelled，
     // 否则 runtime 返回 failed/succeeded 时提前 return 会让本地 task 永远停在 running。
-    const runtimeTaskId = task.runtimeTaskId ?? task.requestId
-    if (runtimeTaskId) {
-      try {
-        if (task.operation === 'video_depth_map') {
-          await window.spark.invoke('canvas:task:cancel-depth-video', {
-            runtimeTaskId,
-          })
-        } else if (task.operation === 'extract_audio') {
-          await window.spark.invoke('canvas:task:cancel-extract-audio', {
-            runtimeTaskId,
-          })
-        } else if (task.operation === 'extract_first_last_frames') {
-          await window.spark.invoke('canvas:task:cancel-extract-first-last-frames', {
-            runtimeTaskId,
-          })
-        } else {
-          await window.spark.invoke('canvas:task:cancel-media', {
-            runtimeTaskId,
-          })
-        }
-      } catch {
-        // runtime 可能已随重启消失，忽略，仍走本地强制取消。
-      }
-    }
+    await requestCanvasTaskRuntimeCancel(task)
 
     const at = now()
     task.status = 'cancelled'
@@ -6607,17 +6601,16 @@ export const canvasApi = {
     const defaultTaskTitle =
       request.taskTitle ?? canvasNodeTypeLabel(request.operation as CanvasNodeType)
     let taskNode: CanvasNode
-    const replacedActiveTaskId =
-      bindNode?.taskId != null &&
-      db.tasks.some(
-        (item) =>
-          item.id === bindNode.taskId &&
-          item.projectId === projectId &&
-          (item.status === 'pending' || item.status === 'running') &&
-          item.outputNodeIds.length === 0 &&
-          item.outputAssetIds.length === 0,
-      )
-        ? bindNode.taskId
+    const supersededTask =
+      bindNode?.taskId != null
+        ? (db.tasks.find(
+            (item) =>
+              item.id === bindNode.taskId &&
+              item.projectId === projectId &&
+              (item.status === 'pending' || item.status === 'running') &&
+              item.outputNodeIds.length === 0 &&
+              item.outputAssetIds.length === 0,
+          ) ?? null)
         : null
     if (bindNode) {
       const containerOperation = (bindNode.data.operation ?? bindNode.type) as CanvasOperationType
@@ -6651,10 +6644,8 @@ export const canvasApi = {
       })
       db.nodes.push(taskNode)
     }
-    if (replacedActiveTaskId != null) {
-      db.tasks = db.tasks.filter((item) => item.id !== replacedActiveTaskId)
-      db.edges = db.edges.filter((edge) => edge.taskId !== replacedActiveTaskId)
-    }
+    // 顶替执行中的旧任务：先让 runtime 中止在途请求，再移除本地记录与连线。
+    if (supersededTask) await supersedeCanvasTask(db, supersededTask)
     const task: CanvasTask = {
       id: taskId,
       projectId,
@@ -6853,17 +6844,16 @@ export const canvasApi = {
     const defaultTaskTitle =
       request.taskTitle ?? canvasNodeTypeLabel(request.operation as CanvasNodeType)
     let taskNode: CanvasNode
-    const replacedActiveTaskId =
-      bindNode?.taskId != null &&
-      db.tasks.some(
-        (item) =>
-          item.id === bindNode.taskId &&
-          item.projectId === projectId &&
-          (item.status === 'pending' || item.status === 'running') &&
-          item.outputNodeIds.length === 0 &&
-          item.outputAssetIds.length === 0,
-      )
-        ? bindNode.taskId
+    const supersededTask =
+      bindNode?.taskId != null
+        ? (db.tasks.find(
+            (item) =>
+              item.id === bindNode.taskId &&
+              item.projectId === projectId &&
+              (item.status === 'pending' || item.status === 'running') &&
+              item.outputNodeIds.length === 0 &&
+              item.outputAssetIds.length === 0,
+          ) ?? null)
         : null
     if (bindNode) {
       bindNode.data = { ...bindNode.data, ...taskNodeData }
@@ -6900,10 +6890,8 @@ export const canvasApi = {
       })
       db.nodes.push(taskNode)
     }
-    if (replacedActiveTaskId != null) {
-      db.tasks = db.tasks.filter((item) => item.id !== replacedActiveTaskId)
-      db.edges = db.edges.filter((edge) => edge.taskId !== replacedActiveTaskId)
-    }
+    // 顶替执行中的旧任务：先让 runtime 中止在途请求，再移除本地记录与连线。
+    if (supersededTask) await supersedeCanvasTask(db, supersededTask)
     const task: CanvasTask = {
       id: taskId,
       projectId,

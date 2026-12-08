@@ -218,36 +218,43 @@ CanvasProject
 
 ### 三层参数
 
-| 层           | 存放位置                                                                                                                                   | 怎么写                                           | 是否持久化                                           |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ---------------------------------------------------- |
-| 节点存储配置 | `node.data`（prompt/negativePrompt/modelParams/agentId/providerProfileId/manifestId/modelId/operation/pipelineRole/outputPipelineRole 等） | `canvas_update_node({ nodeId, content?, data })` | ✅ 持久化、刷新 UI，影响 retry 和 UI 默认值          |
-| 运行时参数   | `canvas_run_operation` 入参                                                                                                                | `canvas_run_operation({ nodeId, prompt, ... })`  | ⚠️ 仅本次任务生效，**不回写节点**（除 inputNodeIds） |
-| 连线输入     | `used_as_input` edge                                                                                                                       | `canvas_connect_nodes` 或运行时 `inputNodeIds`   | ✅ 运行时传 inputNodeIds 会重建连线并持久化          |
+| 层           | 存放位置                                                                                                                                   | 怎么写                                            | 是否持久化                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 节点存储配置 | `node.data`（prompt/negativePrompt/modelParams/agentId/providerProfileId/manifestId/modelId/operation/pipelineRole/outputPipelineRole 等） | `canvas_update_node({ nodeId, content?, data })`  | ✅ 持久化、刷新 UI，影响 retry 和 UI 默认值                                                                       |
+| 运行时参数   | `canvas_run_operation` 入参                                                                                                                | `canvas_run_operation({ nodeId, prompt?, ...? })` | ✅ 省略的字段回落节点保存值；传入的模型/负面词/Agent/推理强度/`modelParams` 运行后**会回写节点**，`prompt` 不回写 |
+| 连线输入     | `used_as_input` edge                                                                                                                       | `canvas_connect_nodes` 或运行时 `inputNodeIds`    | ✅ 运行时传 inputNodeIds 会重建连线并持久化                                                                       |
 
 ### 三种提交方式
+
+`canvas_run_operation` 只要求 `nodeId`。其余字段都可以省略，省略时按「节点保存值（`node.data`）> 节点当前关联任务上的值」回落；`prompt` 回落后仍为空才报错。
 
 1. **改节点存储参数 → 用新参数重跑**（最稳妥，用户在 UI 看到的也是新值）：
 
    ```
    canvas_update_node({ nodeId, content: prompt, data: { negativePrompt, modelParams, modelId, agentId } })
-   canvas_run_operation({ nodeId, prompt })   // prompt 必填，其余会从节点读取
+   canvas_run_operation({ nodeId })   // 全部沿用节点里刚写入的值
    ```
 
-   > 注意：`canvas_run_operation` 的 `prompt` 是**必填**的——它会读节点存储的 `negativePrompt`/`modelParams`/`modelId` 等作为默认，但 prompt 必须显式给（通常用 `canvas_get_node` 取回刚写入的 prompt 再传）。
+   > `prompt` 不是必填：省略时用节点已保存的 prompt（节点没有则取该节点上次任务的 prompt）。需要临时换一句提示词时再显式传 `prompt`。
 
-2. **不改节点、只覆盖本次运行参数**（临时试不同参数，不污染节点）：
+2. **不改节点、直接传运行时参数**（快速试参数）：
 
    ```
    canvas_run_operation({ nodeId, prompt, negativePrompt, modelParams, modelId, providerProfileId, inputNodeIds, inputAssetIds, agentId })
    ```
 
-   传了的字段本次生效，**不会写回节点**；下次 `canvas_retry_operation` 仍用节点旧参数。
+   传了的字段以入参为准。其中 `negativePrompt` / `modelParams` / `modelId` / `providerProfileId` / `manifestId` / `agentId` / `reasoningEffort` 运行后会**回写到节点**（运行完在 UI 面板里看到的就是这次用的值）；`prompt` 不回写，节点上仍显示原来保存的 prompt。`modelParams` 是整体替换、不逐键合并：只传 `{ seed: 42 }` 时其余参数回到预设默认值。所以想「只临时试、不动节点」做不到——请先记下原值，试完用 `canvas_update_node` 改回。
 
-3. **基于节点全部旧参数重试**：
+3. **基于节点当前配置重试**：
+
    ```
-   canvas_retry_operation({ nodeId })   // 读 node.data 里存的参数重跑
+   canvas_retry_operation({ nodeId })   // 只接受 nodeId
    ```
-   所以「先用 update_node_data 改好，再 retry」也行；「先 run（带新参数）再 retry」不行（retry 用的是旧值）。
+
+   - `prompt` / `negativePrompt` / 输入节点与资产：取自**被重试的那次任务**，不是节点当前值。
+   - `modelParams` / 模型 / Agent / 推理强度：读 `node.data` 当前保存值（节点没有再取上次任务）。
+
+   所以「先 run（带新参数）再 retry」是可行的：run 会把新参数回写节点，retry 读得到；但想让 retry 换 prompt 不行——必须重新 `canvas_run_operation`，而不是 retry。
 
 ### 实操要点
 
@@ -255,7 +262,7 @@ CanvasProject
 - **要换模型/Agent**：先用 `canvas_list_media_models` 拿到 `providerProfileId/manifestId/modelId`，再 update_node_data 持久化或运行时临时覆盖。
 - **文本类任务**（text_generate/text_rewrite/prompt_optimize）用 `agentId` 绑定 Agent；图像/视频/音频类用 `providerProfileId/manifestId/modelId`。
 - **任务提交后**：`canvas_list_tasks({status:"running"})` 跟进进度；产物会自动落到节点右侧的新节点并建 `generated` 连线；失败可 `canvas_retry_operation` 或改参数重跑。
-- **取消**：`canvas_cancel_task({taskId})`。pending 状态的任务会在下次运行同一节点时被清理，无需手动 cancel。
+- **取消**：`canvas_cancel_task({taskId})`（taskId 用 `canvas_list_tasks` 返回的画布任务 id）。取消会先通知 runtime 中止在途请求，再把本地任务标为 cancelled。重新运行同一节点会**顶替**尚未结束且没有产物的旧任务（排队中 / 执行中）：顶替前同样先向 runtime 取消，不需要手动 cancel；想保留旧任务就先等它结束。
 
 ## 专用流水线操作（右键一键编排的 Agent 等价实现）
 
