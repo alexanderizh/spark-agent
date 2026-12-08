@@ -14,8 +14,11 @@
  * 本模块统一经 `resolveStorageKeyToAbsolutePath` 归一，确保发给主进程的是绝对路径。
  */
 
+import { createLogger } from '@spark/shared'
 import type { CanvasAsset } from '../canvas.types'
 import { resolveStorageKeyToAbsolutePath } from './storageKey'
+
+const logger = createLogger('canvas-asset-cleanup')
 
 export type CleanupRequest = {
   providerFiles: Array<{ providerProfileId: string; fileId: string }>
@@ -29,7 +32,7 @@ export type CleanupContext = {
 
 export function logCanvasAssetCleanupWarning(source: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
-  console.warn(`[canvas-asset-cleanup] ${source} failed:`, message)
+  logger.warn(`${source} failed:`, message)
 }
 
 function invokeCleanup(request: CleanupRequest): Promise<unknown> {

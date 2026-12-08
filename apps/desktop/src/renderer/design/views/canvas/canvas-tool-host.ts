@@ -17,6 +17,9 @@ import {
   type CanvasToolContext,
   type CanvasWorkspaceActions,
 } from './canvas.tools'
+import { createLogger } from '@spark/shared'
+
+const logger = createLogger('canvas-tool-host')
 import type { CanvasSnapshot } from './canvas.types'
 
 /**
@@ -152,7 +155,7 @@ export function useCanvasToolHost(opts: CanvasToolHostOptions): CanvasToolHostCo
       .catch(() => undefined)
       .then(() => window.spark.invoke('canvas:host-detach', { sessionId: binding.sessionId }))
       .catch((detachError) => {
-        console.warn('解除画布 Agent 绑定失败', detachError)
+        logger.warn('解除画布 Agent 绑定失败', detachError)
       })
   }, [])
 

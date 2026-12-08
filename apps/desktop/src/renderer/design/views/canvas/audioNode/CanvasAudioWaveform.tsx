@@ -13,6 +13,9 @@
  * 解码：调度到 `requestIdleCallback` 兜底，保证不抢占交互帧。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createLogger } from '@spark/shared'
+
+const logger = createLogger('canvas-audio-waveform')
 
 const DEFAULT_BARS = 240
 
@@ -135,7 +138,7 @@ export function CanvasAudioWaveform({
           setFailed(true)
           // 调试时方便定位；测试环境无 console 也安全
           if (typeof console !== 'undefined') {
-            console.warn('[CanvasAudioWaveform] decodeAudioData 失败,使用占位骨架:', err)
+            logger.warn('decodeAudioData 失败,使用占位骨架:', err)
           }
         }
       }

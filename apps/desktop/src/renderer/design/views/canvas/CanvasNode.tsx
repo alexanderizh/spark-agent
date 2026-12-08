@@ -19,7 +19,7 @@ import {
 } from '@xyflow/react'
 import { Button, Dropdown, Tooltip } from '@lobehub/ui'
 import { Progress, message } from 'antd'
-import { normalizeEduAssetUrl } from '@spark/shared'
+import { createLogger, normalizeEduAssetUrl } from '@spark/shared'
 import { Icons } from '../../Icons'
 import { translate, useI18n } from '../../i18n'
 import { MarkdownText } from '../chat/ChatMarkdown'
@@ -95,6 +95,8 @@ import {
 import { effectiveCanvasOperationStatus } from './canvasTaskOutputIntegrity'
 import type { CanvasCollapsedGroupPresentation } from './canvasGroupCollapse'
 import { CanvasCollapsedGroup } from './CanvasCollapsedGroup'
+
+const logger = createLogger('canvas-node')
 
 /** 把 op 的图标 key 映射为 Icons 组件（找不到回退 Workflow） */
 function resolvePipelineIcon(iconKey: string | undefined, size = 14): React.ReactNode {
@@ -1142,7 +1144,7 @@ export const CanvasNode = memo(function CanvasNode({
         icon: <Icons.Clipboard size={15} />,
         onClick: () => {
           copyNodeContentToClipboard(node, activeOperationOutput).catch((error) => {
-            console.warn(translate('canvasNode.t57Desc'), error)
+            logger.warn(translate('canvasNode.t57Desc'), error)
             message.error(error instanceof Error ? error.message : translate('canvasNode.t58'))
           })
         },

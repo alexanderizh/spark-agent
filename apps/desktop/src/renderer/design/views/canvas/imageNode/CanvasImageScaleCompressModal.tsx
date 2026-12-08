@@ -6,12 +6,15 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, InputNumber, Modal, Progress, Slider, message } from 'antd'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../../Icons'
 import {
   readCanvasScaleCompressPreferences,
   writeCanvasScaleCompressPreferences,
 } from '../canvasScaleCompressPreferences'
 import './CanvasImageScaleCompressModal.less'
+
+const logger = createLogger('canvas-image-scale-compress')
 
 export type CanvasImageScaleCompressSource = {
   /** 承载源图片的节点 id；任务节点可能解析为 operation-output 虚拟节点。 */
@@ -122,13 +125,13 @@ export function CanvasImageScaleCompressModal({
         ) {
           setProbeInfo(info)
         } else {
-          console.warn('[image-scale-compress] probe failed:', response.error)
+          logger.warn('probe failed:', response.error)
           setProbeFailed(true)
         }
       })
       .catch((error) => {
         if (!active) return
-        console.warn('[image-scale-compress] probe error:', error)
+        logger.warn('probe error:', error)
         setProbeFailed(true)
       })
       .finally(() => {

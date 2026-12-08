@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Dropdown, Modal } from '@lobehub/ui'
 import { Modal as AntdModal, Spin, message } from 'antd'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../Icons'
 import { Input as LobeInput, TextArea as LobeTextArea } from '@lobehub/ui'
 import { canvasApi } from './canvas.api'
@@ -20,6 +21,8 @@ import { CanvasWelcomeHome } from './CanvasWelcomeHome'
 let handledCanvasCreateSignal = 0
 import './cinematic/projects.less'
 import './cinematic/modals.less'
+
+const logger = createLogger('canvas-projects-view')
 
 export function CanvasProjectsView({
   onWorkspaceActiveChange,
@@ -195,7 +198,7 @@ export function CanvasProjectsView({
             )
           } catch (err) {
             // 封面上传失败不阻塞项目创建，用户可在编辑对话框里重试
-            console.warn('[canvas] upload cover failed on create', err)
+            logger.warn('upload cover failed on create', err)
           }
         }
         setCreateOpen(false)
@@ -314,7 +317,7 @@ export function CanvasProjectsView({
       await refresh()
       message.success('封面已更新')
     } catch (err) {
-      console.warn('[canvas] upload cover failed from detail page', err)
+      logger.warn('upload cover failed from detail page', err)
       message.error('封面上传失败')
     }
   }
@@ -333,7 +336,7 @@ export function CanvasProjectsView({
       await refresh()
       message.success('已设为项目封面')
     } catch (err) {
-      console.warn('[canvas] set cover from asset failed', err)
+      logger.warn('set cover from asset failed', err)
       message.error('设为封面失败')
     }
   }

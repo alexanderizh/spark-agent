@@ -1,3 +1,6 @@
+import { createLogger } from '@spark/shared'
+
+const logger = createLogger('canvas-runtime-persist-gate')
 /**
  * 任务运行态静默落盘的挂起门闩（gate）。
  *
@@ -83,7 +86,7 @@ export class CanvasRuntimePersistGate {
         await this.handler?.(projectId)
       } catch (err) {
         // 静默落盘异常不向上抛：挂起保留，openSnapshot 继续读热数据，后续保存兜底。
-        console.error('[canvas] task runtime persist crashed', projectId, err)
+        logger.error('task runtime persist crashed', projectId, err)
       }
     })().finally(() => {
       if (this.inFlight.get(projectId) === run) this.inFlight.delete(projectId)

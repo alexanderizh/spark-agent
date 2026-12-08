@@ -33,6 +33,7 @@ import {
   type SessionPermissionMode,
 } from '@spark/protocol'
 import { Button, Tooltip } from '@lobehub/ui'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../Icons'
 import { translate, useI18n } from '../../i18n'
 import { AvatarImage } from '../../components/AvatarImage'
@@ -78,6 +79,8 @@ import {
   resolveCanvasAgentArtifactAttachment,
 } from './canvasAgentArtifactDrag'
 import { useSessionPermissionApproval } from '../../components/useSessionPermissionApproval'
+
+const logger = createLogger('canvas-agent-modal')
 
 interface Props {
   open: boolean
@@ -642,7 +645,7 @@ export function CanvasAgentModal({
       })
       setProjectSessions(sessionRes.sessions)
     } catch (err) {
-      console.warn(translate('canvasAgentModal.t10'), err)
+      logger.warn(translate('canvasAgentModal.t10'), err)
       setProjectSessions([])
     } finally {
       setSessionsLoading(false)
@@ -1228,7 +1231,7 @@ export function CanvasAgentModal({
             )
           })
           .catch((updateError) => {
-            console.warn(translate('canvasAgentModal.t13Desc'), updateError)
+            logger.warn(translate('canvasAgentModal.t13Desc'), updateError)
           })
       }
     },

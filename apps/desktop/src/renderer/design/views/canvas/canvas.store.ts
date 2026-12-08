@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createLogger } from '@spark/shared'
 import { canvasApi } from './canvas.api'
 import type {
   CanvasBoard,
@@ -28,6 +29,8 @@ import {
 import { buildCanvasWorkflowTemplateBlueprint } from './canvasWorkflowMaterialization'
 import { canvasOperationKind } from './canvasOperationKind'
 import { isCanvasTaskActive } from './canvasTaskActivity'
+
+const logger = createLogger('canvas-store')
 
 export type CanvasViewMode = { mode: 'projects' } | { mode: 'workspace'; projectId: string }
 
@@ -458,8 +461,9 @@ export function useCanvasWorkspace(projectId: string) {
             })
             if (active) setSnapshot((current) => mergeCanvasBackgroundTaskSnapshot(current, next))
           })
-          .catch(() => {
-            // 后台事件不能打断画布拖拽/编辑；失败详情已写入 task runtime。
+          .catch((error) => {
+            // 后台事件不能打断画布拖拽/编辑；失败详情已写入 task runtime，这里只留日志便于排查。
+            logger.warn('apply background media task result failed', projectId, clientTaskId, error)
           })
       },
     )
@@ -481,8 +485,9 @@ export function useCanvasWorkspace(projectId: string) {
             })
             if (active) setSnapshot((current) => mergeCanvasBackgroundTaskSnapshot(current, next))
           })
-          .catch(() => {
-            // 后台文本任务回写失败静默；详情已写入 task runtime。
+          .catch((error) => {
+            // 后台文本任务回写失败不打断画布；详情已写入 task runtime，这里只留日志便于排查。
+            logger.warn('apply background text task result failed', projectId, clientTaskId, error)
           })
       },
     )

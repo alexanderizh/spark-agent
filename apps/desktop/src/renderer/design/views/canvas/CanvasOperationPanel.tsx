@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Input, InputNumber, Popover, Select, Switch, Tag, Tooltip, message } from 'antd'
 import { Button } from '@lobehub/ui'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../Icons'
 import { translate, useI18n } from '../../i18n'
 import { useProviderConfigVersion } from '../../hooks/useProviderConfigVersion'
@@ -144,6 +145,8 @@ import {
   readCanvasModelParameterPreferences,
   writeCanvasModelParameterPreferences,
 } from './canvasModelParameterPreferences'
+
+const logger = createLogger('canvas-operation-panel')
 import type {
   CanvasInputTransport,
   CanvasNode,
@@ -1762,7 +1765,7 @@ export const CanvasOperationPanel = memo(function CanvasOperationPanel({
       await saveDraftNow(true)
       message.success(translate('canvasOperationPanel.t26'))
     } catch (error) {
-      console.error('[CanvasOperationPanel] Failed to save operation draft:', error)
+      logger.error('Failed to save operation draft:', error)
       message.error(error instanceof Error ? error.message : translate('canvasOperationPanel.t27'))
     }
   }, [saveDraftNow])
@@ -1902,7 +1905,7 @@ export const CanvasOperationPanel = memo(function CanvasOperationPanel({
       }
       recordCanvasCustomParameterHistory(parameterHistoryKey, parameterFields, nextModelParams)
     } catch (error) {
-      console.error('[CanvasOperationPanel] Failed to run operation node:', error)
+      logger.error('Failed to run operation node:', error)
       if (error instanceof CanvasTaskValidationError) {
         message.warning(error.message)
       } else {

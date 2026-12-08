@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { Button, Checkbox as LobeCheckbox, Input, Tag, Tooltip } from '@lobehub/ui'
 import { message } from 'antd'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../Icons'
 // 本文件使用非响应式 translate()：顶层订阅语言变化，保证切换语言后整树重渲染。
 import { translate } from '../../i18n'
@@ -85,6 +86,8 @@ import {
   writeCanvasComposerAdvancedOpen,
 } from './canvasComposerPreferences'
 import './CanvasInlineAiComposer.less'
+
+const logger = createLogger('canvas-inline-ai-composer')
 import type {
   CanvasInputTransport,
   CanvasNode,
@@ -1002,7 +1005,7 @@ export function CanvasInlineAiComposer({
       setPrompt('')
       setNegativePrompt('')
     } catch (error) {
-      console.error('[CanvasInlineAiComposer] Failed to create task:', error)
+      logger.error('Failed to create task:', error)
       if (error instanceof CanvasTaskValidationError) {
         const paramName = validationParamName(error)
         if (paramName) focusParameterControl(paramName)

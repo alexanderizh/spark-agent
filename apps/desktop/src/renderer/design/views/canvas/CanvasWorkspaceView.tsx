@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { Button, Empty } from '@lobehub/ui'
 import { Drawer, Modal, Spin, message } from 'antd'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../Icons'
 import { translate, useI18n } from '../../i18n'
 import { CanvasInlineAiComposer } from './CanvasInlineAiComposer'
@@ -351,6 +352,8 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react'
 import './cinematic/index.less'
+
+const logger = createLogger('canvas-workspace-view')
 
 type TrackedCanvasWorkflowResult = CanvasTrackedWorkflowDiagnostics & {
   count?: number
@@ -1310,7 +1313,7 @@ export function CanvasWorkspaceView({
     try {
       await persistViewportFnRef.current?.({ silent: true })
     } catch (err) {
-      console.warn('[canvas] flush viewport on leave failed', err)
+      logger.warn('flush viewport on leave failed', err)
     }
   }, [])
 
@@ -2235,7 +2238,7 @@ export function CanvasWorkspaceView({
         closeLoading()
         message.success(translate('canvasWorkspace.t86Desc'))
       } catch (error) {
-        console.error('[canvas] composite content to image failed', error)
+        logger.error('composite content to image failed', error)
         closeLoading()
         message.error(
           error instanceof Error

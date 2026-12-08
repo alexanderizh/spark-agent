@@ -15,6 +15,7 @@ import type {
   CreateCanvasTaskRequest,
   ShotScriptConfig,
 } from './canvas.types'
+import { createLogger } from '@spark/shared'
 import { translate } from '../../i18n'
 import { getCanvasCapability, isOperationNode } from './canvas.capabilities'
 import { resolveDepthRenderPreference } from './canvasDepthRenderPreference'
@@ -178,6 +179,8 @@ import {
 } from './assetLibrary/snapshotAssetRepository'
 import type { AssetListQuery, AssetPage, AssetRepository } from './assetLibrary/assetRepository'
 import { toRelativeStorageKey, resolveStorageKeyToAbsolutePath } from './assetLibrary/storageKey'
+
+const logger = createLogger('canvas-api')
 
 const STORAGE_KEY = 'spark-canvas:v1'
 const USER_ID = 0
@@ -385,7 +388,7 @@ async function persistAllProjects(db: CanvasDb): Promise<{
     const resolved = resolveActiveBoard(boards, preferredBoardId)
     // 项目无 board（数据异常）时跳过，避免写空快照覆盖既有数据
     if (!resolved) {
-      console.warn('[canvas] persist skipped: no board for project', project.id)
+      logger.warn('persist skipped: no board for project', project.id)
       continue
     }
     // 序列化时写 boards[] + 激活 board（向下兼容旧字段 board）
@@ -410,7 +413,7 @@ async function persistAllProjects(db: CanvasDb): Promise<{
     } catch (err) {
       failed.add(project.id)
       // 落库失败不阻断画布交互，但必须显式记录——这是「重启丢数据」的根因之一。
-      console.error('[canvas] snapshot persist failed', project.id, err)
+      logger.error('snapshot persist failed', project.id, err)
     }
   }
   return { attempted, failed }
@@ -488,7 +491,7 @@ export async function revertProject(projectId: string): Promise<void> {
     // SQLite 读不到快照时，项目就地清空（等同丢弃）。
     removeProjectFromDb(db, projectId)
     runtimePersistGate.clearPersisted(projectId)
-    console.error('[canvas] revertProject load failed', projectId, err)
+    logger.error('revertProject load failed', projectId, err)
   }
   projectMutationVersion.mark(projectId)
   persistHotDb(db)
@@ -698,7 +701,8 @@ function persistHotDbSync(db: CanvasDb): void {
   let serialized: string
   try {
     serialized = JSON.stringify(db)
-  } catch {
+  } catch (error) {
+    logger.warn('hot db serialize failed; keep in memory only', error)
     hotOverflow = db
     return
   }
@@ -715,7 +719,8 @@ function persistHotDbSync(db: CanvasDb): void {
       window.localStorage.removeItem(STORAGE_KEY)
       window.localStorage.setItem(STORAGE_KEY, serialized)
       hotOverflow = null
-    } catch {
+    } catch (error) {
+      logger.warn('hot db persist to localStorage failed; keep in memory only', error)
       hotOverflow = db
     }
   }
@@ -787,7 +792,8 @@ function readDb(): CanvasDb {
     migrateFilmAssetDbInPlace(parsed)
     migrateCanvasTaskDiagnosticsInPlace(parsed)
     return parsed
-  } catch {
+  } catch (error) {
+    logger.error('hot db parse failed; reset to empty', error)
     const empty = emptyDb()
     hotMemory = empty
     return empty
@@ -941,7 +947,7 @@ async function persistProjectRuntimeWrites(projectId: string): Promise<void> {
     setPersistTail: (tail) => (persistInFlight = tail),
     clearPending: () => runtimePersistGate.clearPersisted(projectId),
     reschedulePending: () => runtimePersistGate.markPending(projectId),
-    reportError: (error) => console.error('[canvas] task runtime persist failed', projectId, error),
+    reportError: (error) => logger.error('task runtime persist failed', projectId, error),
   })
 }
 
@@ -1092,7 +1098,8 @@ async function mediaUrlToDataUrl(url: string): Promise<string | null> {
       reader.onload = () => resolve(String(reader.result ?? ''))
       reader.readAsDataURL(blob)
     })
-  } catch {
+  } catch (error) {
+    logger.warn('embed media as data url failed', url, error)
     return null
   }
 }
@@ -1304,7 +1311,8 @@ async function materializeImageDataUrl(
           storageScope: 'canvas',
         })
     return { filePath: saved.filePath, fileUrl: encodeToSafeFileUrl(saved.filePath) }
-  } catch {
+  } catch (error) {
+    logger.warn('save pasted image failed', suggestedBaseName, error)
     return null
   }
 }
@@ -1785,7 +1793,8 @@ export const canvasApi = {
       return projects
         .filter((project) => includeDeleted || project.status !== 'deleted')
         .map(toCanvasProject)
-    } catch {
+    } catch (error) {
+      logger.warn('canvas:project:list failed; fall back to hot db', error)
       const db = readDb()
       return db.projects.filter((project) => includeDeleted || project.status !== 'deleted')
     }
@@ -2050,7 +2059,7 @@ export const canvasApi = {
       Object.assign(clonedSnapshot, JSON.parse(migrated.snapshotJson) as CanvasSnapshot)
     } catch (err) {
       // 资产迁移非阻断：即使失败也保留纯 JSON 项目可用性。记录日志便于排查跨设备导入问题。
-      console.warn('[canvas] migrate-assets failed during import', err)
+      logger.warn('migrate-assets failed during import', err)
     }
     const normalized = await normalizeSnapshotForHotStorage(clonedSnapshot)
     const db = readDb()
@@ -2208,8 +2217,9 @@ export const canvasApi = {
           writeHotDb(db, projectId, false)
           return snapshotFromDb(db, projectId, resolvePreferredBoard(db))
         }
-      } catch {
+      } catch (error) {
         // SQLite 不可用时回退到 localStorage 热存储。
+        logger.warn('load snapshot from SQLite failed; fall back to hot storage', projectId, error)
       }
     }
 
@@ -2325,7 +2335,7 @@ export const canvasApi = {
       await window.spark.invoke('canvas:snapshot:save', req)
     } catch (err) {
       // SQLite 落库失败不阻塞离开：localStorage 已有最新 viewport，下次若项目变 dirty 仍可读到。
-      console.error('[canvas] persistProjectViewport failed', projectId, err)
+      logger.error('persistProjectViewport failed', projectId, err)
     }
   },
 
@@ -7730,8 +7740,9 @@ export const canvasApi = {
           replaceProjectSnapshot(db, snapshot.snapshot)
           migrated = migrated || snapshot.changed
           restored += 1
-        } catch {
+        } catch (error) {
           // 单个项目解析失败跳过
+          logger.error('restore project from storage failed; skipped', project.id, error)
         }
       }
       // project:list / snapshot:load 跨多个异步 IPC。期间任一任务终态、节点执行或画布
@@ -7763,8 +7774,9 @@ export const canvasApi = {
       if (migrated) {
         await persistAllProjects(db)
       }
-    } catch {
-      // SQLite 不可用时静默降级到 localStorage
+    } catch (error) {
+      // SQLite 不可用时降级到 localStorage
+      logger.warn('rebuild from SQLite failed; fall back to hot storage', error)
     }
     return { restored }
   },

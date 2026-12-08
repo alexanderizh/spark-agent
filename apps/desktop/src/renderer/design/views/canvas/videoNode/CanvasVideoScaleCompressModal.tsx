@@ -13,12 +13,15 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, InputNumber, Modal, Progress, Slider, message } from 'antd'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../../Icons'
 import {
   readCanvasScaleCompressPreferences,
   writeCanvasScaleCompressPreferences,
 } from '../canvasScaleCompressPreferences'
 import './CanvasVideoScaleCompressModal.less'
+
+const logger = createLogger('canvas-video-scale-compress')
 
 export type CanvasVideoScaleCompressSource = {
   /** 承载源视频的节点 id（已把操作节点解析为产物资源节点） */
@@ -171,12 +174,12 @@ export function CanvasVideoScaleCompressModal({
         ) {
           setProbeInfo(info)
         } else {
-          console.warn('[video-scale-compress] probe failed:', res?.error)
+          logger.warn('probe failed:', res?.error)
           setProbeFailed(true)
         }
       })
       .catch((err) => {
-        console.warn('[video-scale-compress] probe error:', err)
+        logger.warn('probe error:', err)
         setProbeFailed(true)
       })
       .finally(() => {

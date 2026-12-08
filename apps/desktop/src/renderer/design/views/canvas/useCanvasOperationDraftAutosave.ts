@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createLogger } from '@spark/shared'
+
+const logger = createLogger('canvas-operation-draft-autosave')
 
 export type CanvasOperationDraftSaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 
@@ -77,7 +80,7 @@ export function useCanvasOperationDraftAutosave<TDraft>({
     timerRef.current = setTimeout(() => {
       timerRef.current = null
       void saveNow().catch((error) => {
-        console.error('[CanvasOperationPanel] Failed to autosave operation draft:', error)
+        logger.error('Failed to autosave operation draft:', error)
       })
     }, debounceMs)
   }, [clearTimer, debounceMs, revision, saveNow])
@@ -91,7 +94,7 @@ export function useCanvasOperationDraftAutosave<TDraft>({
       dirtyRef.current = false
       const snapshot = draftRef.current
       void enqueueSave(snapshot).catch((error) => {
-        console.error('[CanvasOperationPanel] Failed to flush operation draft:', error)
+        logger.error('Failed to flush operation draft:', error)
       })
     }
   }, [clearTimer, enqueueSave])

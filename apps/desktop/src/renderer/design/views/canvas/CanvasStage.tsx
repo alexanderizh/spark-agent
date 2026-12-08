@@ -32,6 +32,7 @@ import {
   type Viewport,
   type XYPosition,
 } from '@xyflow/react'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../Icons'
 import { CanvasNode, type CanvasFlowNodeData } from './CanvasNode'
 import { CANVAS_EDGE_TYPE, CanvasFlowEdgeRenderer, type CanvasFlowEdgeData } from './CanvasFlowEdge'
@@ -118,6 +119,8 @@ import type {
   CanvasOperationType,
   CanvasSnapshot,
 } from './canvas.types'
+
+const logger = createLogger('canvas-stage')
 
 const nodeTypes = { sparkCanvasNode: CanvasNode }
 const edgeTypes = { [CANVAS_EDGE_TYPE]: CanvasFlowEdgeRenderer }

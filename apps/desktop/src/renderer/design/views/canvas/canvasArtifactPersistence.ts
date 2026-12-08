@@ -1,3 +1,6 @@
+import { createLogger } from '@spark/shared'
+
+const logger = createLogger('canvas-artifact-persistence')
 /**
  * 画布本地产物的项目目录持久化
  *
@@ -39,12 +42,12 @@ export async function copyLocalArtifactIntoProject(input: {
       },
     )
     if (res.error || !res.filePath) {
-      console.warn('[canvas-artifact] copy into project failed:', res.error)
+      logger.warn('copy into project failed:', res.error)
       return null
     }
     return res.filePath
   } catch (err) {
-    console.warn('[canvas-artifact] copy into project failed:', err)
+    logger.warn('copy into project failed:', err)
     return null
   }
 }

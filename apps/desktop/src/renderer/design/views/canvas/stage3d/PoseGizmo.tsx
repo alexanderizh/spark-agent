@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Html } from '@react-three/drei'
 import * as THREE from 'three'
+import { createLogger } from '@spark/shared'
 import type { Stage3DActor } from './stage3d.types'
 import {
   BODY_METRICS,
@@ -12,6 +13,8 @@ import {
   type Vec3,
 } from './mannequin'
 import { solveTwoBoneIK, type IkChain } from './poseIk'
+
+const logger = createLogger('canvas-stage3d-gizmo-perf')
 
 /**
  * 姿势模式交互层（视口内直接摆姿势）。
@@ -155,9 +158,8 @@ function perfTick(kind: 'frame' | 'move', ms: number): void {
   }
   const now = performance.now()
   if (now - _perf.lastReport >= 1000) {
-    // eslint-disable-next-line no-console
-    console.log(
-      `[stage3d perf] 1s: frames=${_perf.frameCount} maxFrame=${_perf.frameMax.toFixed(2)}ms | moves=${_perf.moveCount} maxMove=${_perf.moveMax.toFixed(2)}ms`,
+    logger.debug(
+      `1s: frames=${_perf.frameCount} maxFrame=${_perf.frameMax.toFixed(2)}ms | moves=${_perf.moveCount} maxMove=${_perf.moveMax.toFixed(2)}ms`,
     )
     _perf.frameCount = 0
     _perf.frameMax = 0

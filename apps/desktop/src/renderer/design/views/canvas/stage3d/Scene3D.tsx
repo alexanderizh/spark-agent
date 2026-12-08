@@ -17,7 +17,7 @@ import * as THREE from 'three'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { normalizeEduAssetUrl } from '@spark/shared'
+import { createLogger, normalizeEduAssetUrl } from '@spark/shared'
 import type {
   Stage3DActor,
   Stage3DCamera,
@@ -37,6 +37,8 @@ import { getStage3DActorModel } from './actorModelRegistry'
 import { PoseGizmo } from './PoseGizmo'
 import { PanoramaBackground } from './PanoramaBackground'
 import { BODY_METRICS, poseGroundOffset, type JointId, type Vec3 } from './mannequin'
+
+const logger = createLogger('canvas-stage3d-scene')
 
 /**
  * 3D 场景：主视口（OrbitControls）+ 人偶 + 道具 + 背景三模式 + 取景相机对象。
@@ -1503,8 +1505,7 @@ class ViewportErrorBoundary extends Component<{ children: ReactNode }, { error: 
 
   override componentDidCatch(error: Error) {
     // 保留控制台记录，便于开发环境排查
-    // eslint-disable-next-line no-console
-    console.error('[stage3d] 3D 视口渲染出错：', error)
+    logger.error('3D 视口渲染出错：', error)
   }
 
   override render() {

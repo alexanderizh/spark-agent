@@ -5,7 +5,10 @@
  * 4 类语义色（图像蓝 / 文本绿 / 音频紫 / 视频橙），便于扫视分辨。
  */
 import type { ReactNode } from 'react'
+import { createLogger } from '@spark/shared'
 import { Icons } from '../../Icons'
+
+const logger = createLogger('canvas-operation-icons')
 import type { CanvasOperationType } from './canvas.types'
 
 export type OperationCategory = 'image' | 'text' | 'audio' | 'video'
@@ -141,7 +144,7 @@ export function getOperationVisual(operation: CanvasOperationType): OperationVis
       // `operation` 在此分支不再是 never，TS 会报错强制补全；
       // 运行时则回落到通用 visual，避免画布渲染白屏（undefined.icon）。
       const exhaustive: never = operation
-      console.warn(`[canvasOperationIcons] 未覆盖的 operation：${String(exhaustive)}`)
+      logger.warn(`未覆盖的 operation：${String(exhaustive)}`)
       return {
         icon: <Icons.Sparkles size={ICON_SIZE} />,
         category: 'image',

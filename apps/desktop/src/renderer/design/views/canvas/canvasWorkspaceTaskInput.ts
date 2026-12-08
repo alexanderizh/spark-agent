@@ -5,6 +5,7 @@ import {
   type CanvasTaskInputRole,
   type CanvasTaskInputRoleSelection,
 } from './canvasTaskInputFiles'
+import { createLogger } from '@spark/shared'
 import { createCanvasInputBinding } from './canvasInputBindings'
 import type {
   CanvasAsset,
@@ -19,6 +20,8 @@ import {
   formatCanvasTextInputContext,
   presentCanvasTextForModel,
 } from './canvasTextInputPresentation'
+
+const logger = createLogger('canvas-task-input')
 import type { CanvasSnapshot } from './canvas.types'
 
 export function buildStoryboardReferenceInputRoles(
@@ -138,39 +141,30 @@ export async function materializeCanvasTaskInputFiles(
           try {
             const fallback = await materializeBase64Input(file)
             if (fallback !== file) {
-              console.warn(
-                '[CanvasTaskInput] auth:upload-file failed; falling back to base64 input',
-                {
-                  index,
-                  role: file.role,
-                  mimeType: file.mimeType,
-                  uploadError,
-                },
-              )
-              return fallback
-            }
-          } catch (fallbackError) {
-            console.error(
-              '[CanvasTaskInput] Failed to materialize local input after upload failure',
-              {
+              logger.warn('auth:upload-file failed; falling back to base64 input', {
                 index,
                 role: file.role,
                 mimeType: file.mimeType,
                 uploadError,
-                fallbackError,
-              },
-            )
-          }
-        } else {
-          console.error(
-            '[CanvasTaskInput] Failed to upload media input file for cloud_url transport',
-            {
+              })
+              return fallback
+            }
+          } catch (fallbackError) {
+            logger.error('Failed to materialize local input after upload failure', {
               index,
               role: file.role,
               mimeType: file.mimeType,
               uploadError,
-            },
-          )
+              fallbackError,
+            })
+          }
+        } else {
+          logger.error('Failed to upload media input file for cloud_url transport', {
+            index,
+            role: file.role,
+            mimeType: file.mimeType,
+            uploadError,
+          })
         }
         throw uploadError
       }

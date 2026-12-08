@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactElement } from 'react'
 import { Button, Dropdown, Segmented, message } from 'antd'
 import type { MenuProps } from 'antd'
-import { normalizeEduAssetUrl } from '@spark/shared'
+import { createLogger, normalizeEduAssetUrl } from '@spark/shared'
 import { encodeToSafeFileUrl } from '../canvas-safe-file'
 import { translate, useI18n } from '../../../i18n'
 
@@ -77,6 +77,8 @@ import './videoWorkbench.less'
 
 /** macOS 无边框窗口红绿灯安全区 */
 const isPlatformDarwin = typeof window !== 'undefined' && window.spark?.platform === 'darwin'
+
+const logger = createLogger('canvas-video-workbench')
 
 /** 生成短 uuid（requestId 用） */
 function shortId(): string {
@@ -566,12 +568,12 @@ export function CanvasVideoWorkbenchModal({
           }))
         } else {
           // probe 返回失败（路径校验/ffmpeg 执行错误）—— 不阻塞，用 video 元素信息降级
-          console.warn('[video-workbench] probe failed:', res.error)
+          logger.warn('probe failed:', res.error)
           probeFailedUrlRef.current = sourcePath
           setProbeFailed(true)
         }
       } catch (err) {
-        console.warn('[video-workbench] probe error:', err)
+        logger.warn('probe error:', err)
         probeFailedUrlRef.current = sourcePath
         setProbeFailed(true)
       } finally {
@@ -643,7 +645,7 @@ export function CanvasVideoWorkbenchModal({
           updateDraft((d) => ({ ...d, keyframes: frames }))
           message.success(translate('canvasVideoWorkbench.tpl19Desc', { count: frames.length }))
         } else {
-          console.error('[video-workbench] extractKeyframes failed:', res.error)
+          logger.error('extractKeyframes failed:', res.error)
           message.error(res.error ?? translate('canvasVideoWorkbench.t7'))
         }
       } catch (err) {
@@ -708,7 +710,7 @@ export function CanvasVideoWorkbenchModal({
         })
         message.success(translate('canvasVideoWorkbench.t10'))
       } else {
-        console.error('[video-workbench] captureFrame failed:', res.error)
+        logger.error('captureFrame failed:', res.error)
         message.error(res.error ?? translate('canvasVideoWorkbench.t11'))
       }
     } catch (err) {
