@@ -117,6 +117,7 @@ import { executionOperationForCanvasMediaCapability } from './canvasMediaInputMo
 import { resolveSavedOperationRunOverrides } from './canvasOperationRunOverrides'
 import { requestCanvasTaskRuntimeCancel, supersedeCanvasTask } from './canvasTaskSupersede'
 import {
+import {
   applyShotSegmentSplit,
   stripFilmAssetReferences,
   unlinkCanvasNodesFromShot,
@@ -2273,7 +2274,10 @@ export const canvasApi = {
     return snapshotFromDb(db, projectId, resolvePreferredBoard(db))
   },
 
-  async restoreBoardSnapshot(projectId: string, snapshot: CanvasSnapshot): Promise<CanvasSnapshot> {
+  async restoreBoardSnapshot(
+    projectId: string,
+    snapshot: CanvasBoardRestoreSnapshot,
+  ): Promise<CanvasSnapshot> {
     const db = readDb()
     const boardId = snapshot.activeBoardId ?? snapshot.board.id
     const at = now()
@@ -2283,7 +2287,9 @@ export const canvasApi = {
     const boardIds = new Set(boards.map((board) => board.id))
     db.boards = db.boards.map((board) => {
       if (board.projectId !== projectId || !boardIds.has(board.id)) return board
-      return boards.find((item) => item.id === board.id) ?? board
+      const restored = boards.find((item) => item.id === board.id)
+      // 撤销只回滚内容，不把快照里的旧视口写回去：用户当前平移缩放到的位置保持不动。
+      return restored ? { ...restored, viewport: board.viewport } : board
     })
     db.nodes = db.nodes.filter(
       (node) => !(node.projectId === projectId && node.boardId === boardId),

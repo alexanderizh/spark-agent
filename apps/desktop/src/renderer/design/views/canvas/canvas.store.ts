@@ -29,6 +29,13 @@ import {
 import { buildCanvasWorkflowTemplateBlueprint } from './canvasWorkflowMaterialization'
 import { canvasOperationKind } from './canvasOperationKind'
 import { isCanvasTaskActive } from './canvasTaskActivity'
+import {
+  createCanvasHistoryEntry,
+  estimateCanvasHistoryBytes,
+  trimCanvasHistoryToBudget,
+  type CanvasHistoryEntry,
+} from './canvasHistoryEntry'
+import { boardHistorySignature } from './canvasHistorySignature'
 
 const logger = createLogger('canvas-store')
 
@@ -48,26 +55,9 @@ export function resolveCanvasTaskExecutionMethod(
 
 const CANVAS_HISTORY_LIMIT = 50
 
-export function cloneCanvasSnapshot(snapshot: CanvasSnapshot): CanvasSnapshot {
-  if (typeof structuredClone === 'function') return structuredClone(snapshot)
-  return JSON.parse(JSON.stringify(snapshot)) as CanvasSnapshot
-}
-
-export function boardHistorySignature(snapshot: CanvasSnapshot): string {
-  const boardId = snapshot.activeBoardId ?? snapshot.board.id
-  return JSON.stringify({
-    board: snapshot.board,
-    nodes: snapshot.nodes.filter((node) => node.boardId === boardId),
-    edges: snapshot.edges.filter((edge) => edge.boardId === boardId),
-    tasks: snapshot.tasks.filter((task) => task.boardId === boardId),
-    assets: snapshot.assets,
-  })
-}
-
-type CanvasHistoryEntry = {
-  snapshot: CanvasSnapshot
-  signature: string
-}
+// 撤销签名与条目的实现已外移（签名净化 / 按画板克隆 / 字节预算）；这里保留原有导出名供调用方沿用。
+export { boardHistorySignature } from './canvasHistorySignature'
+export { createCanvasHistoryEntry as createHistoryEntry } from './canvasHistoryEntry'
 
 export function shouldRefreshCanvasProjectsForTaskStream(
   payload: CanvasMediaTaskStreamPayload | CanvasTextTaskStreamPayload,
@@ -373,6 +363,12 @@ export function useCanvasWorkspace(projectId: string) {
       const snap = pendingHistorySnapshotRef.current
       if (!snap) return
       const signature = boardHistorySignature(snap)
+      // 「上一次记录」游标只记签名与估算字节；快照在真正入栈时才克隆。
+      const cursor: CanvasHistoryEntry = {
+        snapshot: snap,
+        signature,
+        bytes: estimateCanvasHistoryBytes(signature),
+      }
       if (restoringHistoryRef.current) {
         restoringHistoryRef.current = false
         lastRecordedSnapshotRef.current = { snapshot: snap, signature }
@@ -1305,7 +1301,7 @@ export function useCanvasWorkspace(projectId: string) {
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
         : `canvas-checkpoint-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    agentTurnCheckpointsRef.current.set(checkpointId, createHistoryEntry(snapshot))
+    agentTurnCheckpointsRef.current.set(checkpointId, createCanvasHistoryEntry(snapshot))
     while (agentTurnCheckpointsRef.current.size > 20) {
       const oldest = agentTurnCheckpointsRef.current.keys().next().value
       if (oldest == null) break
