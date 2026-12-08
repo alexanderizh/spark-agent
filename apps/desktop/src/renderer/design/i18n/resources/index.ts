@@ -29,6 +29,11 @@ import { CANVAS_OPERATION_PANEL_RESOURCE } from './canvas-operation-panel'
 import { CANVAS_WORKFLOW_LIBRARY_RESOURCE } from './canvas-workflow-library'
 import { CANVAS_WORKSPACE_FILM_RESOURCE } from './canvas-workspace-film'
 import { CANVAS_WORKSPACE_RESOURCE } from './canvas-workspace'
+import { CANVAS_SHOT_DIRECTOR_RESOURCE } from './canvas-shot-director'
+import { CANVAS_SHOT_SCRIPT_RESOURCE } from './canvas-shot-script'
+import { CANVAS_STAGE3D_RESOURCE } from './canvas-stage3d'
+import { CANVAS_TOOLS_RESOURCE } from './canvas-tools'
+import { CANVAS_VIDEO_WORKBENCH_RESOURCE } from './canvas-video-workbench'
 import { CHAT_RESOURCE } from './chat'
 import { CHAT_INSPECTOR_RESOURCE } from './chat-inspector'
 import { CHAT_VIEW_RESOURCE } from './chat-view'
@@ -81,6 +86,11 @@ export const MODULE_RESOURCES: readonly I18nResource[] = [
   CANVAS_PROVIDER_FILES_RESOURCE,
   CANVAS_OPERATION_PANEL_RESOURCE,
   CANVAS_ENTITY_EXTRACT_RESOURCE,
+  CANVAS_SHOT_DIRECTOR_RESOURCE,
+  CANVAS_SHOT_SCRIPT_RESOURCE,
+  CANVAS_STAGE3D_RESOURCE,
+  CANVAS_TOOLS_RESOURCE,
+  CANVAS_VIDEO_WORKBENCH_RESOURCE,
   BOARD_VIEW_RESOURCE,
   CHAT_VIEW_RESOURCE,
   REMOTE_AGENT_RESOURCE,
