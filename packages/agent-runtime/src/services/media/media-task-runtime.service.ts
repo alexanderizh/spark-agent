@@ -93,6 +93,11 @@ export type MediaTaskUpdateHandler = (record: MediaTaskRecord) => void | Promise
 
 export class MediaTaskRuntimeService {
   private readonly recoveryTaskIds = new Set<string>()
+  /**
+   * 执行中任务的 AbortController。`cancel()` 除了翻数据库状态，还会中止在途的 provider
+   * 请求——否则被取消 / 被重新运行顶替的任务会继续占用连接并消耗额度。
+   */
+  private readonly inFlightAborts = new Map<string, AbortController>()
 
   constructor(
     private readonly repo: MediaGenerationTaskRepository,
@@ -183,6 +188,15 @@ export class MediaTaskRuntimeService {
     onUpdate?: MediaTaskUpdateHandler,
   ): Promise<MediaTaskRecord> {
     let submitResponse: unknown = null
+    // 把取消信号挂到本次任务发出的每一个 provider 请求上（router 会继续包装这层 fetch）。
+    const abortController = new AbortController()
+    this.inFlightAborts.set(row.id, abortController)
+    const baseFetch = options.fetch ?? fetch
+    const abortableFetch: typeof fetch = (input, init) =>
+      baseFetch(input, {
+        ...init,
+        signal: combineAbortSignals(init?.signal, abortController.signal),
+      })
     try {
       const invokeOptions: InvokeOptions = {
         providers: options.providers,
@@ -193,7 +207,7 @@ export class MediaTaskRuntimeService {
         ...(options.manifestId !== undefined ? { manifestId: options.manifestId } : {}),
         ...(options.capability !== undefined ? { capability: options.capability } : {}),
         ...(options.extraParams !== undefined ? { extraParams: options.extraParams } : {}),
-        ...(options.fetch !== undefined ? { fetch: options.fetch } : {}),
+        fetch: abortableFetch,
         ...(options.skipValidation === true ? { skipValidation: true } : {}),
         ...(options.fallbackUploader !== undefined
           ? { fallbackUploader: options.fallbackUploader }
@@ -274,6 +288,8 @@ export class MediaTaskRuntimeService {
         `media task failed: id=${record.id} op=${record.operation} code=${code} msg=${message}`,
       )
       return record
+    } finally {
+      this.inFlightAborts.delete(row.id)
     }
   }
 
@@ -340,6 +356,14 @@ export class MediaTaskRuntimeService {
       return null
     }
     this.recoveryTaskIds.delete(taskId)
+    // 先落库再中止：请求被 abort 后 execute() 的 catch 会读到 cancelled 状态并原样返回，
+    // 不会把任务误标成 failed。
+    const inFlight = this.inFlightAborts.get(taskId)
+    if (inFlight) {
+      this.inFlightAborts.delete(taskId)
+      inFlight.abort()
+      log.info(`media task abort signal sent: id=${taskId}`)
+    }
     const wasAlreadyTerminal =
       row.status === 'cancelled' || row.status === 'failed' || row.status === 'succeeded'
     log.info(
@@ -358,6 +382,19 @@ export class MediaTaskRuntimeService {
     log.info(`media task materialize: id=${taskId} assets=${assets.length}`)
     return assets
   }
+}
+
+/**
+ * 合并调用方已有的 signal 与任务的取消 signal；任一触发都会中止请求。
+ * 旧运行时没有 `AbortSignal.any` 时退回只监听任务取消 signal。
+ */
+function combineAbortSignals(
+  existing: AbortSignal | null | undefined,
+  task: AbortSignal,
+): AbortSignal {
+  if (!existing) return task
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([existing, task])
+  return task
 }
 
 function rowToRecord(row: MediaGenerationTaskRow): MediaTaskRecord {

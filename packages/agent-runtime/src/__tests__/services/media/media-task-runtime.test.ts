@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type {
   CreateMediaGenerationTaskParams,
   MediaGenerationTaskRepository,
@@ -273,6 +273,53 @@ describe('MediaTaskRuntimeService', () => {
     expect(statuses).toEqual(['running', 'cancelled'])
     expect(service.inquire('media-task-1')?.status).toBe('cancelled')
     expect(service.materialize('media-task-1')).toBeNull()
+  })
+
+  it('aborts the in-flight provider request when a background task is cancelled', async () => {
+    const repo = createRepo()
+    let requestSignal: AbortSignal | null | undefined
+    const hangingFetch: typeof fetch = (_input, init) => {
+      requestSignal = init?.signal ?? null
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation was aborted', 'AbortError'))
+        })
+      })
+    }
+    const service = new MediaTaskRuntimeService(repo, {
+      async invoke(_input, options) {
+        // 模拟 adapter 通过 router 注入的 fetch 发起 provider 请求。
+        await options.fetch?.('https://provider.example/generate', { method: 'POST', body: '{}' })
+        return {
+          providerProfileId: 'provider-1',
+          output: { provider: 'apimart', model: 'gpt-image-2', mode: 'sync', assets: [] },
+        }
+      },
+    })
+    const statuses: string[] = []
+    const settled = new Promise<void>((resolve) => {
+      service.submitBackground(
+        { operation: 'text_to_image', prompt: 'hello', outputDir: '/tmp/media' },
+        { providers: [], providerProfileId: 'provider-1', fetch: hangingFetch },
+        (record) => {
+          statuses.push(record.status)
+          if (record.status !== 'running') resolve()
+        },
+      )
+    })
+    await vi.waitFor(() => {
+      expect(requestSignal).toBeInstanceOf(AbortSignal)
+    })
+    expect(requestSignal?.aborted).toBe(false)
+
+    service.cancel('media-task-1')
+    await settled
+
+    // 取消必须真正中止在途请求，并且任务保持 cancelled 而不是被请求异常改写成 failed。
+    expect(requestSignal?.aborted).toBe(true)
+    expect(statuses).toEqual(['running', 'cancelled'])
+    expect(service.inquire('media-task-1')?.status).toBe('cancelled')
+    expect(service.inquire('media-task-1')?.error).toBeNull()
   })
 })
 
