@@ -620,6 +620,9 @@ export function CanvasWorkspaceView({
     canRedo,
     undoCanvasChange,
     redoCanvasChange,
+    backgroundWriteFailures,
+    retryBackgroundWrite,
+    ignoreBackgroundWrite,
     updateNodes,
     connectNodes,
     deleteEdges,
@@ -9506,6 +9509,9 @@ export function CanvasWorkspaceView({
           onClearTasks={(scope) => void clearTasks(scope)}
           onDeleteTasks={(taskIds) => void deleteTasks(taskIds)}
           onRetryTask={(task, runtimeSource) => void handleRetryTask(task, runtimeSource)}
+          taskWriteBackFailures={backgroundWriteFailures}
+          onRetryTaskWriteBack={retryBackgroundWrite}
+          onIgnoreTaskWriteBack={ignoreBackgroundWrite}
           onRepollTask={(taskId) =>
             repollMediaTask(taskId).catch((error) => {
               message.error(

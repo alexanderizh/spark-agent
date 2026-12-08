@@ -36,6 +36,14 @@ import {
   type CanvasHistoryEntry,
 } from './canvasHistoryEntry'
 import { boardHistorySignature } from './canvasHistorySignature'
+import {
+  describeCanvasBackgroundWriteError,
+  markCanvasBackgroundWriteRetrying,
+  recordCanvasBackgroundWriteFailure,
+  resolveCanvasBackgroundWriteFailure,
+  type CanvasBackgroundWriteFailuresState,
+  type CanvasBackgroundWritePayload,
+} from './canvasBackgroundWriteFailures'
 
 const logger = createLogger('canvas-store')
 
@@ -63,11 +71,6 @@ export function shouldRefreshCanvasProjectsForTaskStream(
   payload: CanvasMediaTaskStreamPayload | CanvasTextTaskStreamPayload,
 ): boolean {
   return payload.status !== 'running'
-}
-
-export function createHistoryEntry(snapshot: CanvasSnapshot): CanvasHistoryEntry {
-  const cloned = cloneCanvasSnapshot(snapshot)
-  return { snapshot: cloned, signature: boardHistorySignature(cloned) }
 }
 
 type VersionedCanvasEntity = {
@@ -371,19 +374,19 @@ export function useCanvasWorkspace(projectId: string) {
       }
       if (restoringHistoryRef.current) {
         restoringHistoryRef.current = false
-        lastRecordedSnapshotRef.current = { snapshot: snap, signature }
+        lastRecordedSnapshotRef.current = cursor
         return
       }
       const previous = lastRecordedSnapshotRef.current
       if (previous && previous.signature !== signature) {
-        undoStackRef.current = [
+        undoStackRef.current = trimCanvasHistoryToBudget([
           ...undoStackRef.current.slice(-(CANVAS_HISTORY_LIMIT - 1)),
-          createHistoryEntry(previous.snapshot),
-        ]
+          createCanvasHistoryEntry(previous.snapshot),
+        ])
         redoStackRef.current = []
         setHistoryVersion((version) => version + 1)
       }
-      lastRecordedSnapshotRef.current = { snapshot: snap, signature }
+      lastRecordedSnapshotRef.current = cursor
     }, 200)
     return () => {
       if (historyTimerRef.current) clearTimeout(historyTimerRef.current)
@@ -435,32 +438,99 @@ export function useCanvasWorkspace(projectId: string) {
     void refresh()
   }, [refresh])
 
+  const [backgroundWriteFailures, setBackgroundWriteFailures] = useState<
+    CanvasBackgroundWriteFailuresState
+  >([])
+  // 每个后台任务最后一份带结果的载荷：回写失败后「重试」用它重新写回，任务不需要重跑。
+  const backgroundWritePayloadsRef = useRef(new Map<string, CanvasBackgroundWritePayload>())
+
+  useEffect(() => {
+    // 切换项目后，上一个项目的失败记录与缓存载荷都没有意义。
+    backgroundWritePayloadsRef.current.clear()
+    setBackgroundWriteFailures([])
+  }, [projectId])
+
+  /**
+   * 把一条后台任务事件写回画布。失败不再只留日志：记入 backgroundWriteFailures，
+   * 任务面板据此提供「重试（用缓存的载荷重新写回）/ 忽略」。
+   */
+  const applyBackgroundWrite = useCallback(
+    async (
+      entry: CanvasBackgroundWritePayload,
+      options: { retry?: boolean; isActive?: () => boolean } = {},
+    ): Promise<void> => {
+      const clientTaskId = entry.payload.clientTaskId
+      if (!clientTaskId) return
+      // running 不是终态，缓存它没有意义；只有带结果的载荷才留着重试用。
+      if (entry.payload.status !== 'running') {
+        backgroundWritePayloadsRef.current.set(clientTaskId, entry)
+      }
+      if (options.retry) {
+        setBackgroundWriteFailures((state) =>
+          markCanvasBackgroundWriteRetrying(state, clientTaskId),
+        )
+      }
+      try {
+        const next =
+          entry.kind === 'text'
+            ? await canvasApi.applyTextTaskResult(projectId, clientTaskId, entry.payload.response)
+            : entry.payload.status === 'running'
+              ? await canvasApi.markMediaTaskSubmitted(
+                  projectId,
+                  clientTaskId,
+                  entry.payload.response,
+                )
+              : await canvasApi.applyMediaTaskResult(
+                  projectId,
+                  clientTaskId,
+                  entry.payload.response,
+                )
+        captureCanvasAcceptanceTaskEvidence({
+          snapshot: next,
+          taskId: clientTaskId,
+          source: entry.kind === 'text' ? 'text-stream' : 'media-stream',
+        })
+        // 订阅已失效（切项目 / 卸载）时不再把结果并进当前画布。
+        if (options.isActive?.() ?? true) {
+          setSnapshot((current) => mergeCanvasBackgroundTaskSnapshot(current, next))
+          setBackgroundWriteFailures((state) =>
+            resolveCanvasBackgroundWriteFailure(state, clientTaskId),
+          )
+        }
+      } catch (error) {
+        // 后台事件不能打断画布拖拽/编辑；失败详情已写入 task runtime，这里记日志并留待面板重试。
+        logger.warn(
+          'apply background task result failed',
+          projectId,
+          clientTaskId,
+          entry.kind,
+          error,
+        )
+        if (options.isActive?.() ?? true) {
+          setBackgroundWriteFailures((state) =>
+            recordCanvasBackgroundWriteFailure(state, {
+              clientTaskId,
+              kind: entry.kind,
+              error: describeCanvasBackgroundWriteError(error),
+              status: 'failed',
+              recordedAt: Date.now(),
+            }),
+          )
+        }
+      }
+    },
+    [projectId],
+  )
+
   useEffect(() => {
     let active = true
+    const isActive = () => active
     const unsubscribe = window.spark.on(
       'stream:canvas:media-task',
       (payload: CanvasMediaTaskStreamPayload) => {
         if (!active) return
         if (payload.projectId && payload.projectId !== projectId) return
-        const clientTaskId = payload.clientTaskId
-        if (!clientTaskId) return
-        const update =
-          payload.status === 'running'
-            ? canvasApi.markMediaTaskSubmitted(projectId, clientTaskId, payload.response)
-            : canvasApi.applyMediaTaskResult(projectId, clientTaskId, payload.response)
-        void update
-          .then((next) => {
-            captureCanvasAcceptanceTaskEvidence({
-              snapshot: next,
-              taskId: clientTaskId,
-              source: 'media-stream',
-            })
-            if (active) setSnapshot((current) => mergeCanvasBackgroundTaskSnapshot(current, next))
-          })
-          .catch((error) => {
-            // 后台事件不能打断画布拖拽/编辑；失败详情已写入 task runtime，这里只留日志便于排查。
-            logger.warn('apply background media task result failed', projectId, clientTaskId, error)
-          })
+        void applyBackgroundWrite({ kind: 'media', payload }, { isActive })
       },
     )
     // 文本任务（generate-text 后台模式）完成回写：结构与 media-task 对称，走 applyTextTaskResult。
@@ -469,22 +539,7 @@ export function useCanvasWorkspace(projectId: string) {
       (payload: CanvasTextTaskStreamPayload) => {
         if (!active) return
         if (payload.projectId && payload.projectId !== projectId) return
-        const clientTaskId = payload.clientTaskId
-        if (!clientTaskId) return
-        void canvasApi
-          .applyTextTaskResult(projectId, clientTaskId, payload.response)
-          .then((next) => {
-            captureCanvasAcceptanceTaskEvidence({
-              snapshot: next,
-              taskId: clientTaskId,
-              source: 'text-stream',
-            })
-            if (active) setSnapshot((current) => mergeCanvasBackgroundTaskSnapshot(current, next))
-          })
-          .catch((error) => {
-            // 后台文本任务回写失败不打断画布；详情已写入 task runtime，这里只留日志便于排查。
-            logger.warn('apply background text task result failed', projectId, clientTaskId, error)
-          })
+        void applyBackgroundWrite({ kind: 'text', payload }, { isActive })
       },
     )
     return () => {
@@ -492,7 +547,27 @@ export function useCanvasWorkspace(projectId: string) {
       unsubscribe()
       unsubscribeText()
     }
-  }, [projectId])
+  }, [projectId, applyBackgroundWrite])
+
+  const retryBackgroundWrite = useCallback(
+    (clientTaskId: string) => {
+      const cached = backgroundWritePayloadsRef.current.get(clientTaskId)
+      // 载荷只在本次会话内有效；不在了就无从重试，只能移除提示。
+      if (!cached) {
+        setBackgroundWriteFailures((state) =>
+          resolveCanvasBackgroundWriteFailure(state, clientTaskId),
+        )
+        return
+      }
+      void applyBackgroundWrite(cached, { retry: true })
+    },
+    [applyBackgroundWrite],
+  )
+
+  const ignoreBackgroundWrite = useCallback((clientTaskId: string) => {
+    backgroundWritePayloadsRef.current.delete(clientTaskId)
+    setBackgroundWriteFailures((state) => resolveCanvasBackgroundWriteFailure(state, clientTaskId))
+  }, [])
 
   const updateNodes = useCallback(
     async (nodes: CanvasNodeLayoutUpdate[]) => {
@@ -1356,6 +1431,9 @@ export function useCanvasWorkspace(projectId: string) {
     canRedo,
     undoCanvasChange,
     redoCanvasChange,
+    backgroundWriteFailures,
+    retryBackgroundWrite,
+    ignoreBackgroundWrite,
     createCanvasHistoryCheckpoint,
     restoreCanvasHistoryCheckpoint,
     hasCanvasHistoryCheckpoint,

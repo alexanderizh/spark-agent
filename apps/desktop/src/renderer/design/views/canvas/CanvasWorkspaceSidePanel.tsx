@@ -6,6 +6,8 @@ import { CanvasAssetManagerPanel } from './CanvasAssetManagerPanel'
 import { CanvasInspector } from './CanvasInspector'
 import { CanvasProjectInfoPanel } from './CanvasProjectInfoPanel'
 import { CanvasTaskQueue, type CanvasTaskRetryRuntimeSource } from './CanvasTaskQueue'
+import { CanvasTaskWriteBackAlert } from './CanvasTaskWriteBackAlert'
+import type { CanvasBackgroundWriteFailure } from './canvasBackgroundWriteFailures'
 import type {
   CanvasNode,
   CanvasNodeData,
@@ -52,6 +54,10 @@ type CanvasWorkspaceSidePanelProps = {
   onDeleteTasks: (taskIds: string[]) => void
   onRetryTask: (task: any, runtimeSource: CanvasTaskRetryRuntimeSource) => void
   onRepollTask?: ((taskId: string) => void | Promise<void>) | undefined
+  /** 后台任务「结果没能写回画布」的记录，显示在任务队列上方 */
+  taskWriteBackFailures: readonly CanvasBackgroundWriteFailure[]
+  onRetryTaskWriteBack: (clientTaskId: string) => void
+  onIgnoreTaskWriteBack: (clientTaskId: string) => void
   onSelectNode: (nodeId: string) => void
   onInsertAsset: (assetId: string) => void
   onInsertSubview: (ownerAsset: any, sourceImageAsset: any, subview: any) => void
@@ -96,6 +102,9 @@ export function CanvasWorkspaceSidePanel({
   onDeleteTasks,
   onRetryTask,
   onRepollTask,
+  taskWriteBackFailures,
+  onRetryTaskWriteBack,
+  onIgnoreTaskWriteBack,
   onSelectNode,
   onInsertAsset,
   onInsertSubview,
@@ -179,6 +188,11 @@ export function CanvasWorkspaceSidePanel({
           )}
           {sidePanelTab === 'tasks' && (
             <div className="canvas-side-panel-content">
+              <CanvasTaskWriteBackAlert
+                failures={taskWriteBackFailures}
+                onRetry={onRetryTaskWriteBack}
+                onIgnore={onIgnoreTaskWriteBack}
+              />
               <CanvasTaskQueue
                 boardId={snapshot.board.id}
                 tasks={snapshot.tasks}

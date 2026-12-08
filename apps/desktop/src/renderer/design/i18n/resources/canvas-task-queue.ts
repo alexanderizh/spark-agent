@@ -77,6 +77,12 @@ export const CANVAS_TASK_QUEUE_RESOURCE = {
     'canvasTaskQueue.tpl7Btn': "清空失败{{suffix}}",
     'canvasTaskQueue.tpl8': "清理无节点任务({{count}})",
     'canvasTaskQueue.tpl9': "最后状态：{{status}}",
+    'canvasTaskQueue.writeBackFailedTitle': "有任务结果没能写回画布",
+    'canvasTaskQueue.writeBackFailedDesc':
+      "{{count}} 个后台任务已经跑完，但结果回写失败。重试只是把已有结果重新写入，不会重新生成。",
+    'canvasTaskQueue.writeBackRetryingDesc': "正在重新写入任务结果…",
+    'canvasTaskQueue.writeBackRetry': "重试",
+    'canvasTaskQueue.writeBackIgnore': "忽略",
   },
   en: {
     'canvasTaskQueue.t1Desc': "Clean up running tasks with no node?",
@@ -149,5 +155,11 @@ export const CANVAS_TASK_QUEUE_RESOURCE = {
     'canvasTaskQueue.tpl7Btn': "Clear failed{{suffix}}",
     'canvasTaskQueue.tpl8': "Clean no-node tasks ({{count}})",
     'canvasTaskQueue.tpl9': "Last status: {{status}}",
+    'canvasTaskQueue.writeBackFailedTitle': "Task results could not be written to the canvas",
+    'canvasTaskQueue.writeBackFailedDesc':
+      "{{count}} background tasks finished, but writing their results back failed. Retry only re-applies the existing results.",
+    'canvasTaskQueue.writeBackRetryingDesc': "Writing task results again…",
+    'canvasTaskQueue.writeBackRetry': "Retry",
+    'canvasTaskQueue.writeBackIgnore': "Ignore",
   },
 } as const
