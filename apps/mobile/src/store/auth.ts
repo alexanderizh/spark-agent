@@ -89,16 +89,25 @@ export async function loginWithSession(session: AuthSession): Promise<AuthUserIn
   return user
 }
 
+/**
+ * 只清理本地会话，不请求服务端。
+ * 账号注销后服务端已撤销全部 token，再调 /auth/logout 只会白白触发一次 401 重试，
+ * 因此注销流程直接走这里。
+ */
+export function forgetSession(): void {
+  clearSession()
+  state.user = null
+  state.isAuthenticated = false
+  emit('logout')
+}
+
 export async function logout(): Promise<void> {
   try {
     await authApi.logout()
   } catch {
     // 退出接口失败也继续本地清理（token 可能已过期）
   }
-  clearSession()
-  state.user = null
-  state.isAuthenticated = false
-  emit('logout')
+  forgetSession()
 }
 
 /** 会话过期（401 刷新失败）统一处理：清态 + 通知 + 跳登录页 */

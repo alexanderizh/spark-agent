@@ -112,23 +112,52 @@ if (baseUrl) {
   if (usesDownload) domains.push(['downloadFile 合法域名', baseUrl])
 }
 
-// ── 4. 隐私接口 → 后台声明项映射 ────────────────────────────────────────────
+// ── 4. 隐私接口 → 后台声明项映射（含可直接抄进后台的用途文案） ──────────────
+// 第三列用途必须与代码里真实场景一致：审核会拿小程序实际功能对照声明核验，
+// 文案与实际功能不符同样会被打回。
 const PRIVACY_MAP = [
-  [/\bwx\.chooseMedia\b|\bwx\.chooseImage\b/g, '选中的照片或视频信息'],
-  [/\bwx\.saveImageToPhotosAlbum\b/g, '相册（仅写入）权限'],
-  [/\bwx\.chooseMessageFile\b/g, '选中的文件'],
-  [/\bwx\.(set|get)ClipboardData\b/g, '剪切板'],
-  [/\bwx\.getLocation\b|\bwx\.chooseLocation\b/g, '位置信息'],
-  [/\bwx\.getPhoneNumber\b/g, '手机号'],
-  [/\bwx\.(start|stop)Record\b|\brecorderManager\b/g, '麦克风'],
+  [
+    /\bwx\.chooseMedia\b|\bwx\.chooseImage\b/g,
+    '选中的照片或视频信息',
+    '用于从相册选择头像图片，或在会话中从相册/相机选择照片作为附件上传',
+  ],
+  [
+    /\bwx\.saveImageToPhotosAlbum\b/g,
+    '相册（仅写入）权限',
+    '用于把会话中生成的图片保存到你的手机相册',
+  ],
+  [/\bwx\.chooseMessageFile\b/g, '选中的文件', '用于从微信聊天记录中选择文件，作为会话附件上传'],
+  [/\bwx\.(set|get)ClipboardData\b/g, '剪切板', '用于复制会话中的代码片段、链接与文本内容'],
+  [
+    /\bwx\.getLocation\b|\bwx\.chooseLocation\b/g,
+    '位置信息',
+    '用于获取当前位置以提供附近或定位相关功能',
+  ],
+  [/\bwx\.getPhoneNumber\b/g, '手机号', '用于手机号快捷登录与账号绑定'],
+  [/\bwx\.(start|stop)Record\b|\brecorderManager\b/g, '麦克风', '用于录制语音消息或语音输入'],
   // 只认 <camera> 组件 / createCameraContext；chooseMedia 的 sourceType: 'camera'
   // 走系统相机，不额外声明，别用裸 `camera` 判定（会命中 icon 类名）。
-  [/createCameraContext|<camera[\s>]/g, '摄像头'],
+  [/createCameraContext|<camera[\s>]/g, '摄像头', '用于拍摄照片或视频作为会话附件'],
 ]
 const privacyHits = PRIVACY_MAP.filter(([re]) => {
   re.lastIndex = 0
   return re.test(allSource)
-}).map(([, name]) => name)
+})
+
+// 隐私协议入口：审核员会在小程序内找「隐私保护指引」入口，找不到也会打回。
+if (privacyHits.length > 0 && !/openPrivacyContract/.test(allSource)) {
+  note('未检测到隐私保护指引入口（wx.openPrivacyContract），建议放「我的 → 关于」')
+}
+if (privacyHits.length > 0 && !/requirePrivacyAuthorize/.test(allSource)) {
+  note('未检测到 wx.requirePrivacyAuthorize，隐私接口在未同意状态下会直接 fail')
+}
+
+// 用户协议 / 隐私政策入口：只要小程序有账号体系（登录、注册），审核员就会找
+// 《用户服务协议》和《隐私政策》；只有后台那份「隐私保护指引」是不够的。
+const hasLegalPage = /pages\/agreement\/index/.test(allSource)
+if (!hasLegalPage) {
+  note('未检测到《用户服务协议》/《隐私政策》页面，账号类小程序常因此被判「未提供协议」')
+}
 
 // ── 5. 基础配置齐全性 ──────────────────────────────────────────────────────
 const appJsonPath = join(dist, 'app.json')
@@ -197,8 +226,16 @@ console.log('\n── 后台「服务器域名」需逐条配置 ──')
 if (!domains.length) console.log('  (baseUrl 未解析)')
 for (const [kind, value] of domains) line(kind, value)
 
-console.log('\n── 后台「用户隐私保护指引」需勾选 ──')
-console.log(privacyHits.length ? `  ${privacyHits.join(' / ')}` : '  (未检测到隐私接口)')
+console.log('\n── 后台「设置 → 服务内容声明 → 用户隐私保护指引」逐条勾选 ──')
+if (!privacyHits.length) {
+  console.log('  (源码未检测到隐私接口)')
+} else {
+  for (const [, name, purpose] of privacyHits) {
+    console.log(`  □ ${name}`)
+    console.log(`      用途：${purpose}`)
+  }
+  console.log('  提示：声明提交后需等后台审核生效（通常数小时内），生效前调用隐私接口仍会 fail')
+}
 
 if (notes.length) {
   console.log('\n── 提示 ──')

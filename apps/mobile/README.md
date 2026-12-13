@@ -42,14 +42,18 @@ pnpm --filter @spark/mobile build
 #      （开发期不校验合法域名；上线前在 mp 后台配置 request 合法域名）
 ```
 
+## 提审与隐私合规
+
+提审前必跑 `pnpm --filter @spark/mobile release:check`：它按源码实际调用自动列出需要在 mp 后台「服务器域名」与「用户隐私保护指引」里配置的条目。隐私声明被打回（如「选中的照片或视频信息」未声明）时，按 [`docs/privacy-declaration.md`](docs/privacy-declaration.md) 的逐字段填写稿处理，顺序是**先让指引生效，再提代码审核**。完整提审体检表（已修项 / 人工项 / 待决策项）见 [`docs/release-audit-checklist.md`](docs/release-audit-checklist.md)。
+
 ## 白屏 / 编译失败排查
 
-| 现象                              | 先看这里                                                                     |
-| --------------------------------- | ---------------------------------------------------------------------------- |
-| 模拟器全白、无内容                | 1) `appid` 是否为当前账号有权限的真实 AppID；2) 开发者工具底部「控制台」红字 |
-| 停在「Velmora Spark / 正在进入…」不跳 | 启动页已内置 3s 超时兜底，会把 `errMsg` 直接显示在页面上                    |
-| 改了 wxml/wxss 但模拟器没变       | `build.mjs --watch` 是否还在跑（会打印 `static assets re-copied`）           |
-| 某个页面白屏                      | `pnpm smoke:boot` —— mock 小程序运行时逐个 require 页面，抓加载期异常        |
+| 现象                                  | 先看这里                                                                     |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| 模拟器全白、无内容                    | 1) `appid` 是否为当前账号有权限的真实 AppID；2) 开发者工具底部「控制台」红字 |
+| 停在「Velmora Spark / 正在进入…」不跳 | 启动页已内置 3s 超时兜底，会把 `errMsg` 直接显示在页面上                     |
+| 改了 wxml/wxss 但模拟器没变           | `build.mjs --watch` 是否还在跑（会打印 `static assets re-copied`）           |
+| 某个页面白屏                          | `pnpm smoke:boot` —— mock 小程序运行时逐个 require 页面，抓加载期异常        |
 
 顺序化自检：
 

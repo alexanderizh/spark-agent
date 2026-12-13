@@ -199,6 +199,9 @@
   </view>
 
   <view class="agreement t-caption">
-    <text>登录即表示同意与桌面端 SparkWork 使用同一账号体系</text>
+    <text>{{registering ? '注册' : '登录'}}即表示你已阅读并同意</text>
+    <text class="agreement-link" bindtap="onOpenTerms">《用户服务协议》</text>
+    <text>与</text>
+    <text class="agreement-link" bindtap="onOpenPrivacy">《隐私政策》</text>
   </view>
 </view>

@@ -814,6 +814,45 @@
   color: #98958f;
 }
 
+/* pages/agreement/index.wxss */
+.theme-dark .agreement-tabs {
+  border: 1rpx solid #3b3935;
+  background: #242422;
+}
+
+.theme-dark .agreement-tab {
+  color: #b0aea8;
+}
+
+.theme-dark .agreement-tab--active {
+  background: #2c2b29;
+  color: #f2f1ef;
+}
+
+.theme-dark .agreement-updated {
+  color: #98958f;
+}
+
+.theme-dark .agreement-heading {
+  color: #f2f1ef;
+}
+
+.theme-dark .agreement-h2 {
+  color: #f2f1ef;
+}
+
+.theme-dark .agreement-p {
+  color: #e8e6e1;
+}
+
+.theme-dark .agreement-dot {
+  color: #98958f;
+}
+
+.theme-dark .agreement-item-text {
+  color: #e8e6e1;
+}
+
 /* pages/all-sessions/index.wxss */
 .theme-dark .as-subtitle {
   color: #98958f;
@@ -1361,6 +1400,51 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398958f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4'/%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3Cpath d='M12 15V3'/%3E%3C/svg%3E");
 }
 
+/* pages/close-account/index.wxss */
+.theme-dark .close-warn {
+  border: 1rpx solid #3b3935;
+  background: #3a2222;
+}
+
+.theme-dark .close-warn-title {
+  color: #f2f1ef;
+}
+
+.theme-dark .close-warn-desc {
+  color: #e8e6e1;
+}
+
+.theme-dark .close-ack {
+  border-top: 1rpx solid #3b3935;
+}
+
+.theme-dark .close-check {
+  border: 2rpx solid #484641;
+  background: #242422;
+}
+
+.theme-dark .close-ack-text {
+  color: #e8e6e1;
+}
+
+.theme-dark .close-tabs {
+  border: 1rpx solid #3b3935;
+  background: #242422;
+}
+
+.theme-dark .close-tab {
+  color: #b0aea8;
+}
+
+.theme-dark .close-tab--active {
+  background: #2c2b29;
+  color: #f2f1ef;
+}
+
+.theme-dark .close-tab--disabled {
+  color: #79766f;
+}
+
 /* pages/demo/index.wxss */
 .theme-dark .demo-banner {
   border: 1rpx solid #3b3935;
@@ -1689,6 +1773,10 @@
   color: #60a5fa;
 }
 
+.theme-dark .agreement-link {
+  color: #60a5fa;
+}
+
 /* pages/password/index.wxss */
 .theme-dark .notice {
   color: #98958f;
@@ -1750,6 +1838,10 @@
 
 .theme-dark .list-row-disabled .list-row-label {
   color: #aaa69f;
+}
+
+.theme-dark .list-row-label--danger {
+  color: #f87171;
 }
 
 .theme-dark .list-row-hint {

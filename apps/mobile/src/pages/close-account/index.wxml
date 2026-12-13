@@ -1,0 +1,105 @@
+<view class="close-page theme-root {{themeClass}}">
+  <!-- 后果说明 + 知情勾选 -->
+  <view class="card">
+    <view class="card-head">
+      <text class="card-title">注销账号</text>
+    </view>
+
+    <view class="close-warn">
+      <text class="close-warn-title">注销后该账号无法再登录</text>
+      <text class="close-warn-desc">
+        账号会被标记为「已注销」，历史会话、余额、任务等数据仍会保留（用于合规留存与申诉恢复），但你不能再用它登录，也无法用同一邮箱重新注册。如需恢复请联系客服。
+      </text>
+    </view>
+
+    <view class="close-ack" bindtap="onToggleAck">
+      <view class="close-check {{acknowledged ? 'close-check--on' : ''}}">
+        <text wx:if="{{acknowledged}}">✓</text>
+      </view>
+      <text class="close-ack-text">我已了解上述后果，确认注销此账号</text>
+    </view>
+  </view>
+
+  <!-- 二次确认：密码 / 邮箱验证码 二选一 -->
+  <view class="card">
+    <view class="card-head row between">
+      <text class="card-title">验证身份</text>
+      <text class="t-caption">{{maskedAccount}}</text>
+    </view>
+
+    <view class="close-tabs">
+      <view
+        class="close-tab {{verifyType === 'password' ? 'close-tab--active' : ''}}"
+        data-type="password"
+        bindtap="onSwitchVerify"
+      >
+        <text>登录密码</text>
+      </view>
+      <view
+        class="close-tab {{verifyType === 'email_code' ? 'close-tab--active' : ''}} {{hasEmail ? '' : 'close-tab--disabled'}}"
+        data-type="email_code"
+        bindtap="onSwitchVerify"
+      >
+        <text>{{hasEmail ? '邮箱验证码' : '邮箱未绑定'}}</text>
+      </view>
+    </view>
+
+    <text wx:if="{{!hasEmail}}" class="close-hint t-caption">
+      当前账号未绑定邮箱，只能用登录密码验证；如从未设置过密码，请发邮件至 {{supportEmail}} 人工注销。
+    </text>
+
+    <block wx:if="{{verifyType === 'password'}}">
+      <view class="field">
+        <text class="field-label">当前登录密码</text>
+        <input
+          class="field-input"
+          password
+          placeholder="请输入当前登录密码"
+          value="{{password}}"
+          bindinput="onPasswordInput"
+        />
+      </view>
+    </block>
+
+    <block wx:else>
+      <view class="field">
+        <text class="field-label">邮箱验证码</text>
+        <view class="code-row">
+          <input
+            class="field-input code-input"
+            type="number"
+            placeholder="请输入验证码"
+            value="{{emailCode}}"
+            bindinput="onEmailCodeInput"
+          />
+          <view
+            class="btn btn-plain btn-small {{countdown > 0 ? 'btn-loading' : ''}}"
+            hover-class="btn-plain--hover"
+            bindtap="onSendCode"
+          >
+            <text>{{countdown > 0 ? countdown + 's' : (sending ? '发送中' : '获取验证码')}}</text>
+          </view>
+        </view>
+        <text wx:if="{{sentEmail}}" class="code-hint t-caption">验证码已发送至 {{sentEmail}}</text>
+      </view>
+    </block>
+  </view>
+
+  <view
+    class="btn btn-danger-plain btn-block {{submitting ? 'btn-loading' : ''}}"
+    hover-class="btn-danger-plain--hover"
+    bindtap="onSubmit"
+  >
+    <text>{{submitting ? '注销中…' : '确认注销账号'}}</text>
+  </view>
+
+  <view class="close-foot t-caption">
+    <text>注销立即生效，所有设备（含桌面端）都会退出登录。</text>
+  </view>
+
+  <view class="close-foot t-caption" bindtap="onCopySupport">
+    <text>如需恢复或有疑问，请联系 {{supportEmail}}（点击复制）</text>
+  </view>
+
+  <view class="safe-bottom"></view>
+</view>

@@ -59,8 +59,17 @@ Page({
     smsDisabled: true,
   } as LoginPageData,
 
-  onLoad() {
+  onLoad(query: Record<string, string | undefined>) {
     syncPageTheme(this)
+    // 注销成功回跳：明确告知结果，避免用户以为「登录页只是被弹回来了」
+    if (query?.closed === '1') {
+      wx.showModal({
+        title: '账号已注销',
+        content: '账号已标记为「已注销」，历史数据仍会保留。如需恢复请联系客服。',
+        showCancel: false,
+        confirmText: '知道了',
+      })
+    }
     // 拉取认证能力开关：短信服务停用期间短信登录入口置灰禁用（配置未到达前按禁用处理）
     authApi
       .getClientConfig()
@@ -123,6 +132,16 @@ Page({
     // 注册必须走邮箱验证码模式
     this.setData({ registering, mode: registering ? 'code' : this.data.mode, captchaText: '' })
     this.loadCaptcha()
+  },
+
+  /** 打开《用户服务协议》（本地静态页，不发任何请求） */
+  onOpenTerms() {
+    wx.navigateTo({ url: '/pages/agreement/index?tab=terms' })
+  },
+
+  /** 打开《隐私政策》 */
+  onOpenPrivacy() {
+    wx.navigateTo({ url: '/pages/agreement/index?tab=privacy' })
   },
 
   onAccountInput(e: WechatMiniprogram.Input) {

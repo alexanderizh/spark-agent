@@ -13,7 +13,9 @@
     "pages/sync/index",
     "pages/devices/index",
     "pages/password/index",
-    "pages/demo/index"
+    "pages/demo/index",
+    "pages/agreement/index",
+    "pages/close-account/index"
   ],
   "window": {
     "navigationBarBackgroundColor": "@navBgColor",

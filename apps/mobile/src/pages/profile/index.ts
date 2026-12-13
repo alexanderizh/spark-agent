@@ -12,6 +12,7 @@ import { ensureAuthenticated } from '../../utils/auth-guard'
 import { formatFullTime, maskAccount } from '../../utils/format'
 import type { AuthUserInfo } from '../../types'
 import { isFresh, readListCache, writeListCache, invalidateListCache } from '../../utils/list-cache'
+import { ensurePrivacyAuthorized, openPrivacyContract } from '../../utils/privacy'
 import { setThemePreference, syncPageTheme, type ThemePreference } from '../../utils/theme'
 
 const PROFILE_CACHE_KEY = 'profile:view'
@@ -66,6 +67,19 @@ function resolveAppVersion(): string {
 
 let unsubscribeUserUpdated: (() => void) | null = null
 
+/**
+ * 是否开发者工具环境。
+ * 服务端地址只在开发环境展示：正式版把内部接口域名摆在「关于」里，容易被审核
+ * 看作「内部测试工具」，也会让普通用户困惑。
+ */
+function isDevEnv(): boolean {
+  try {
+    return wx.getAccountInfoSync().miniProgram.envVersion === 'develop'
+  } catch {
+    return false
+  }
+}
+
 Page({
   data: {
     user: null,
@@ -108,7 +122,10 @@ Page({
     }
     // 本页无网络重拉：onShow 仅做本地轻量状态刷新，始终执行
     this.applyUser()
-    this.setData({ serverUrl: getConfig().baseUrl, appVersion: resolveAppVersion() })
+    this.setData({
+      serverUrl: isDevEnv() ? getConfig().baseUrl : '',
+      appVersion: resolveAppVersion(),
+    })
     this.applyRelayState()
     // 缓存展示快照供下次冷启动秒开；冷启动必写，快速返回仅在缓存陈旧时补写
     if (this.hiddenAt === 0 || !isFresh(PROFILE_CACHE_KEY)) {
@@ -160,10 +177,33 @@ Page({
     })
   },
 
+  // ─── 隐私 ───────────────────────────────────────────────────────────────────
+
+  /** 打开《用户隐私保护指引》（审核要求小程序内可自查隐私协议） */
+  onOpenPrivacyContract() {
+    openPrivacyContract()
+  },
+
+  /** 打开《用户服务协议》 */
+  onOpenTerms() {
+    wx.navigateTo({ url: '/pages/agreement/index?tab=terms' })
+  },
+
+  /** 打开《隐私政策》 */
+  onOpenPrivacyPolicy() {
+    wx.navigateTo({ url: '/pages/agreement/index?tab=privacy' })
+  },
+
   // ─── 头像 ───────────────────────────────────────────────────────────────────
 
   onChangeAvatar() {
     if (this.data.uploadingAvatar) return
+    void this.pickAvatar()
+  },
+
+  /** 头像选择前先过隐私授权（chooseMedia 属隐私接口「选中的照片或视频信息」） */
+  async pickAvatar() {
+    if (!(await ensurePrivacyAuthorized())) return
     wx.chooseMedia({
       count: 1,
       mediaType: ['image'],
@@ -248,6 +288,11 @@ Page({
       return
     }
     wx.navigateTo({ url: '/pages/password/index' })
+  },
+
+  /** 注销账号：独立页面承载后果说明 + 二次确认，避免误触 */
+  onGoCloseAccount() {
+    wx.navigateTo({ url: '/pages/close-account/index' })
   },
 
   // ─── 外观 ───────────────────────────────────────────────────────────────────

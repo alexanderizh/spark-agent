@@ -11,6 +11,7 @@
  */
 
 import * as bridge from '../api/bridge'
+import { ensurePrivacyAuthorized } from './privacy'
 
 /** 单条消息附件上限（与桌面端 /attachments 的 20 条硬顶一致） */
 export const MAX_ATTACHMENTS = 20
@@ -43,11 +44,16 @@ export interface AttachMenuItem {
   icon: string
 }
 
+/** 用户拒绝隐私授权时抛出的错误（调用方按「取消」静默处理即可，引导已由 privacy 模块给出） */
+export const PRIVACY_DENIED_MESSAGE = '需要同意隐私保护指引后才能选择照片'
+
 /** 相册选图 / 拍照（compressed）；用户取消时 reject，调用方按取消处理 */
 export async function pickImages(
   count: number,
   sourceType: ('album' | 'camera')[] = ['album'],
 ): Promise<LocalAttachment[]> {
+  // chooseMedia 属隐私接口「选中的照片或视频信息」，必须先拿到用户同意
+  if (!(await ensurePrivacyAuthorized())) throw new Error(PRIVACY_DENIED_MESSAGE)
   const result = await wx.chooseMedia({
     count,
     mediaType: ['image'],
@@ -62,8 +68,9 @@ export async function pickImages(
   }))
 }
 
-/** 会话文件（微信聊天记录里的文件） */
+/** 会话文件（微信聊天记录里的文件）；chooseMessageFile 属隐私接口「选中的文件」 */
 export async function pickMessageFiles(count: number): Promise<LocalAttachment[]> {
+  if (!(await ensurePrivacyAuthorized())) throw new Error(PRIVACY_DENIED_MESSAGE)
   const result = await wx.chooseMessageFile({ count, type: 'file' })
   return result.tempFiles.map((file) => ({
     type: 'file' as const,

@@ -102,6 +102,7 @@ import {
   type AttachMenuItem,
   type LocalAttachment,
 } from '../../utils/attachment-flow'
+import { ensurePrivacyAuthorized } from '../../utils/privacy'
 import { getItem, setItem, StorageKeys } from '../../utils/storage'
 import { getThemeTextColor, syncPageTheme } from '../../utils/theme'
 
@@ -1220,6 +1221,8 @@ Page({
     const key = e.currentTarget.dataset.key
     if (typeof key !== 'string' || key.length === 0) return
     if (this.mediaSavingKeys.has(key)) return
+    // saveImageToPhotosAlbum 属隐私接口「相册（仅写入）」，先取用户同意
+    if (!(await ensurePrivacyAuthorized())) return
     const item = this.findMediaItem(key)
     const previews = item?.previews ?? []
     if (previews.length === 0) {

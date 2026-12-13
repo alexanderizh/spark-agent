@@ -90,5 +90,10 @@
   line-height: 1.6;
 }
 
+/* 《用户服务协议》《隐私政策》：可点击，用主色与正文区分 */
+.agreement-link {
+  color: #3b82f6;
+}
+
 /* ─── hover 态 ─────────────────────────────────────────────────────────────── */
 /* btn-plain--hover / btn-primary--hover 已在 app.wxss 全局定义 */

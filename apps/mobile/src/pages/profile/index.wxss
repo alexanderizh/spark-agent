@@ -141,6 +141,11 @@
 .list-row-disabled {
   opacity: 0.6;
 }
+
+/* 注销账号：危险操作用红色标注，和普通条目区分 */
+.list-row-label--danger {
+  color: #dc2626;
+}
 .list-row-hint {
   font-size: 24rpx;
   color: #b8b8b8;

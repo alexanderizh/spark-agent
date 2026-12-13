@@ -39,6 +39,10 @@
       <text wx:if="{{smsDisabled}}" class="list-row-hint">短信服务升级中</text>
       <text class="t-faint">›</text>
     </view>
+    <view class="list-row" bindtap="onGoCloseAccount">
+      <text class="list-row-label list-row-label--danger grow">注销账号</text>
+      <text class="t-faint">›</text>
+    </view>
   </view>
 
   <!-- 外观 -->
@@ -130,7 +134,19 @@
     <view class="card-head">
       <text class="card-title">关于</text>
     </view>
-    <view class="list-row">
+    <view class="list-row" bindtap="onOpenTerms">
+      <text class="list-row-label grow">用户服务协议</text>
+      <text class="t-faint">›</text>
+    </view>
+    <view class="list-row" bindtap="onOpenPrivacyPolicy">
+      <text class="list-row-label grow">隐私政策</text>
+      <text class="t-faint">›</text>
+    </view>
+    <view class="list-row" bindtap="onOpenPrivacyContract">
+      <text class="list-row-label grow">用户隐私保护指引</text>
+      <text class="t-faint">›</text>
+    </view>
+    <view class="list-row" wx:if="{{serverUrl}}">
       <text class="list-row-label grow">服务端地址</text>
       <text class="list-row-value t-mono ellipsis" style="max-width: 360rpx;">{{serverUrl}}</text>
     </view>

@@ -91,6 +91,25 @@ export function logout(): Promise<void> {
   return request<void>('/auth/logout', { method: 'POST' })
 }
 
+/** POST /auth/close-account/send-code — 注销账号验证码（发往账号绑定邮箱，需登录） */
+export function sendCloseAccountCode(): Promise<{ expire_in: number; email: string }> {
+  return request<{ expire_in: number; email: string }>('/auth/close-account/send-code', {
+    method: 'POST',
+  })
+}
+
+/**
+ * POST /auth/close-account — 注销账号（服务端只标记不删数据，需登录）
+ * 二次确认二选一：verifyType=password 传 password，verifyType=email_code 传 emailCode。
+ */
+export function closeAccount(input: {
+  verifyType: 'password' | 'email_code'
+  password?: string
+  emailCode?: string
+}): Promise<void> {
+  return request<void>('/auth/close-account', { method: 'POST', data: { ...input } })
+}
+
 /** GET /me — 当前用户信息 */
 export function getMe(): Promise<AuthUserInfo> {
   return request<AuthUserInfo>('/me')

@@ -1,0 +1,94 @@
+/* 用户服务协议 / 隐私政策。浅色字面值，深色变体由 scripts/build-theme.mjs 生成。 */
+
+.agreement-page {
+  padding: 24rpx 24rpx 60rpx;
+  box-sizing: border-box;
+}
+
+/* ─── Tab ─────────────────────────────────────────────────────────────────── */
+
+.agreement-tabs {
+  display: flex;
+  gap: 8rpx;
+  padding: 6rpx;
+  margin-bottom: 20rpx;
+  border: 1rpx solid #e9e7e4;
+  border-radius: 16rpx;
+  background: #fff;
+}
+
+.agreement-tab {
+  flex: 1;
+  padding: 16rpx 0;
+  border-radius: 10rpx;
+  text-align: center;
+  font-size: 26rpx;
+  color: #6b6862;
+}
+
+.agreement-tab--active {
+  background: #f2f1ef;
+  color: #1a1a1a;
+  font-weight: 600;
+}
+
+/* ─── 正文 ────────────────────────────────────────────────────────────────── */
+
+.agreement-card {
+  padding: 32rpx 28rpx;
+}
+
+.agreement-updated {
+  display: block;
+  font-size: 22rpx;
+  color: #8d8a86;
+}
+
+.agreement-heading {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 36rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.agreement-section {
+  margin-top: 32rpx;
+}
+
+.agreement-h2 {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+  line-height: 1.5;
+}
+
+.agreement-p {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.75;
+  color: #4b4944;
+}
+
+.agreement-item {
+  display: flex;
+  margin-top: 10rpx;
+  padding-left: 8rpx;
+}
+
+.agreement-dot {
+  flex: none;
+  width: 20rpx;
+  font-size: 26rpx;
+  line-height: 1.75;
+  color: #8d8a86;
+}
+
+.agreement-item-text {
+  flex: 1;
+  font-size: 26rpx;
+  line-height: 1.75;
+  color: #4b4944;
+}
