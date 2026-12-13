@@ -1864,13 +1864,13 @@
   min-width: 0;
 }
 
-/* 轨迹点正压在 .rc-activity-body 的左边线上：线的外沿到步骤内容左边是
-   「1px 边框 + 13px 内边距 = 14px」，5px 圆点要中心落在 1px 线的中心上，
-   左偏移就是 -(14 + 0.5) + 2.5 = -15px。
-   （早先写的 -17px 会让圆点整体偏到线的左侧 2px，时间轴看起来是「点和线错位」。） */
+/* 轨迹点正压在 .rc-activity-body 的左边线上：以 body 边框盒左缘为原点，
+   线（1px border-left）中心在 +0.5，步骤内容左缘在 1 + 13 = +14。
+   5px 圆点中心要落在 +0.5 → 圆点左缘在 -2 → left = -2 - 14 = -16px。
+   （-15px 会让圆点中心偏右 1px，缩放下看就是「点脱离竖线」。） */
 .rc-step-dot {
   position: absolute;
-  left: -15px;
+  left: -16px;
   top: 9px;
   width: 5px;
   height: 5px;

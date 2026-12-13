@@ -2,7 +2,8 @@
  * 远程会话检查器（检查器 tab，2026-11-25 重写为本地 ChatInspector 同款样式）。
  *
  * 视觉结构完全复用本地检查器的类名（SessionPanelDesign.less /
- * ChatInspectorJourney.less 随包全局生效）：
+ * ChatInspectorJourney.less，由本文件直接 import 随 chunk 生效——远程
+ * chunk 不含 chat 视图代码，不能依赖 chat 侧引入）：
  *   session-panel > inspector scroll > session-panel-heading + inspector-section
  *   + kv-row 信息行 + InspectorCollapsibleSection(chat-journey) 折叠区块
  *   + chat-journey__row 列表行（过程产物 / 工具调用）。
@@ -14,6 +15,11 @@
  *   - Token 用量 / 上下文窗口：远程链路暂未上报，如实渲染占位（与本地对应
  *     区块位置一致，待目标端桥接事件扩展后接入）。
  */
+// 复用的本地面板类名样式必须随本组件引入：远程检查器所在 chunk（独立远程
+// 窗口入口 + 主窗口 lazy 视图）不含 chat 视图 chunk，仅靠 chat 侧 import
+// 全局生效不成立，缺失会导致检查器整页退化为浏览器默认样式（2026-12-01）。
+import '../chat/SessionPanelDesign.less'
+import '../../components/ChatInspectorJourney.less'
 import { useMemo } from 'react'
 import { Icons } from '../../Icons'
 import { translate } from '../../i18n'
@@ -113,7 +119,11 @@ export function RemoteSessionInspector({
                 <div className="kv-row">
                   <span className="k">状态</span>
                   <span className="v">
-                    {sessionRow.status === 'running' ? '运行中' : sessionRow.status === 'error' ? '异常' : '空闲'}
+                    {sessionRow.status === 'running'
+                      ? '运行中'
+                      : sessionRow.status === 'error'
+                        ? '异常'
+                        : '空闲'}
                   </span>
                 </div>
               )}
@@ -135,9 +145,7 @@ export function RemoteSessionInspector({
         >
           <div className="chat-journey__list">
             {artifactRows.length === 0 && (
-              <div className="inspector-muted">
-                {summary.loading ? '正在读取…' : '暂无产物'}
-              </div>
+              <div className="inspector-muted">{summary.loading ? '正在读取…' : '暂无产物'}</div>
             )}
             {artifactRows.map((item) => {
               const name = item.title ?? item.path.split(/[\\/]/).pop() ?? item.path
@@ -150,9 +158,17 @@ export function RemoteSessionInspector({
                   onClick={() => onOpenPreview(item.path)}
                 >
                   {item.presented === true ? (
-                    <Icons.Star aria-hidden="true" size={14} className="chat-journey__row-icon s-presented" />
+                    <Icons.Star
+                      aria-hidden="true"
+                      size={14}
+                      className="chat-journey__row-icon s-presented"
+                    />
                   ) : (
-                    <Icons.File aria-hidden="true" size={14} className="chat-journey__row-icon s-file" />
+                    <Icons.File
+                      aria-hidden="true"
+                      size={14}
+                      className="chat-journey__row-icon s-file"
+                    />
                   )}
                   <span className="chat-journey__row-name">{name}</span>
                   <span className="chat-journey__row-tags">
@@ -189,12 +205,12 @@ export function RemoteSessionInspector({
               </div>
             )}
             {toolRows.map((stat) => (
-              <div
-                key={stat.toolName}
-                className="chat-journey__row"
-                title={stat.toolName}
-              >
-                <Icons.Terminal aria-hidden="true" size={14} className="chat-journey__row-icon s-skill" />
+              <div key={stat.toolName} className="chat-journey__row" title={stat.toolName}>
+                <Icons.Terminal
+                  aria-hidden="true"
+                  size={14}
+                  className="chat-journey__row-icon s-skill"
+                />
                 <span className="chat-journey__row-name">{shortToolName(stat.toolName)}</span>
                 <span className="chat-journey__row-meta">
                   {stat.error > 0 && `${stat.error} 失败 · `}
@@ -207,9 +223,7 @@ export function RemoteSessionInspector({
                 其余 {summary.toolCalls.length - toolRows.length} 类工具未显示
               </div>
             )}
-            {summary.error != null && (
-              <div className="chat-journey__foot">{summary.error}</div>
-            )}
+            {summary.error != null && <div className="chat-journey__foot">{summary.error}</div>}
           </div>
         </InspectorCollapsibleSection>
 

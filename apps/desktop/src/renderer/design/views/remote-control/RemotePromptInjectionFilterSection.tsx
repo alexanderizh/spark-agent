@@ -9,14 +9,13 @@
  * 与本地的唯一差异是数据通道：prompt-filter:get/update → 目标端
  * /v1/sessions/:id/runtime-config（聚合读）+ PUT /v1/runtime-config/prompt-filter。
  * 样式复用本地面板类名（prompt-filter-row / prompt-filter-group 等）。
+ * 开关语义与本地一致：「开启 = 注入启用」，锁定项恒开启；长说明收进悬浮提示。
  */
 import { useEffect, useState } from 'react'
 import { Switch } from 'antd'
+import { Tooltip } from '@lobehub/ui'
 import { Save } from 'lucide-react'
-import {
-  PROMPT_INJECTION_SOURCES,
-  type PromptInjectionSourceInfo,
-} from '@spark/protocol'
+import { PROMPT_INJECTION_SOURCES, type PromptInjectionSourceInfo } from '@spark/protocol'
 import { Icons } from '../../Icons'
 import { translate, useI18n } from '../../i18n'
 import { useToast } from '../../components/Toast'
@@ -97,31 +96,38 @@ export function RemotePromptInjectionFilterSection({
     onToggle?: (id: string, next: boolean) => void,
   ) => {
     const locked = source.tier === 'locked'
-    const checked = disabledSet?.has(source.id) ?? false
+    // 开关语义：checked = 注入启用（未进入禁用集）；锁定项恒开启且不可交互。
+    const enabled = !(disabledSet?.has(source.id) ?? false)
     const noteKey = sourceNoteKey(source.id)
     return (
       <div key={source.id} className="prompt-filter-row">
         <Switch
           size="small"
-          checked={checked}
+          checked={enabled}
           disabled={locked || disabledSet == null || onToggle == null}
           onChange={(next) => onToggle?.(source.id, next)}
         />
         <span className={`prompt-filter-label${locked ? ' prompt-filter-locked' : ''}`}>
           {translate(sourceLabelKey(source.id))}
-          {source.approxTokens > 0 && (
-            <span className="prompt-filter-tokens">
-              {translate('chatInspector.pfTokenBadge', { tokens: source.approxTokens })}
-            </span>
-          )}
         </span>
-        {locked ? (
-          <span className="prompt-filter-note" title={translate('chatInspector.pfLockedReason')}>
-            <Icons.Lock size={10} />
-            {translate('chatInspector.pfLockedReason')}
+        {source.approxTokens > 0 && (
+          <span className="prompt-filter-tokens">
+            {translate('chatInspector.pfTokenBadge', { tokens: source.approxTokens })}
           </span>
+        )}
+        {/* 长说明不内联：锁定原因 / 引擎差异收进悬浮提示，保持行内整洁。 */}
+        {locked ? (
+          <Tooltip title={translate('chatInspector.pfLockedReason')}>
+            <span className="prompt-filter-info">
+              <Icons.Lock size={11} />
+            </span>
+          </Tooltip>
         ) : noteKey != null ? (
-          <span className="prompt-filter-note">{translate(noteKey)}</span>
+          <Tooltip title={translate(noteKey)}>
+            <span className="prompt-filter-info">
+              <Icons.HelpCircle size={11} />
+            </span>
+          </Tooltip>
         ) : null}
       </div>
     )
@@ -142,13 +148,14 @@ export function RemotePromptInjectionFilterSection({
       )
     })
 
+  /** next = 注入启用：开启则移出禁用集，关闭则加入（开关开启 = 注入）。 */
   const toggleInSet =
     (setter: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>) =>
     (id: string, next: boolean) =>
       setter((prev) => {
         const mutable = new Set(prev)
-        if (next) mutable.add(id)
-        else mutable.delete(id)
+        if (next) mutable.delete(id)
+        else mutable.add(id)
         return mutable
       })
 
@@ -173,10 +180,14 @@ export function RemotePromptInjectionFilterSection({
           )}
           <Icons.ChevronRight size={10} className={`chev ${collapsed ? '' : 'chev-open'}`} />
         </button>
+        <Tooltip title={translate('chatInspector.pfDesc')} placement="bottomLeft">
+          <span className="prompt-filter-info">
+            <Icons.HelpCircle size={12} />
+          </span>
+        </Tooltip>
       </h4>
       {!collapsed && filter != null && (
         <>
-          <div className="session-panel-caption">{translate('chatInspector.pfDesc')}</div>
           {workspaceId != null && (
             <div className="runtime-prompt-block">
               <div className="runtime-prompt-title">
@@ -199,22 +210,29 @@ export function RemotePromptInjectionFilterSection({
           )}
           <div className="runtime-prompt-block">
             <div className="runtime-prompt-title">
-              <Switch
-                size="small"
-                checked={sessionTakeover}
-                onChange={(next) => {
-                  // 开启接管时以当前生效集为草稿基线；关闭即落盘删除会话层行
-                  //（若只改本地态，保存按钮随接管区隐藏、删行路径不可达）。
-                  if (next) {
-                    setSessionDraft(new Set(filter.effectiveDisabledSources))
-                    setSessionTakeover(true)
-                  } else {
-                    setSessionTakeover(false)
-                    void deleteSessionLayer()
-                  }
-                }}
-              />
-              {translate(sessionTakeover ? 'chatInspector.pfTakeover' : 'chatInspector.pfFollow')}
+              <span className="prompt-filter-mode">
+                <Switch
+                  size="small"
+                  checked={sessionTakeover}
+                  onChange={(next) => {
+                    // 开启接管时以当前生效集为草稿基线；关闭即落盘删除会话层行
+                    //（若只改本地态，保存按钮随接管区隐藏、删行路径不可达）。
+                    if (next) {
+                      setSessionDraft(new Set(filter.effectiveDisabledSources))
+                      setSessionTakeover(true)
+                    } else {
+                      setSessionTakeover(false)
+                      void deleteSessionLayer()
+                    }
+                  }}
+                />
+                {translate(sessionTakeover ? 'chatInspector.pfTakeover' : 'chatInspector.pfFollow')}
+              </span>
+              {sessionTakeover && (
+                <span className="session-panel-count">
+                  {translate('chatInspector.pfCountBadge', { count: sessionDraft.size })}
+                </span>
+              )}
             </div>
             {sessionTakeover ? (
               <>
@@ -235,7 +253,7 @@ export function RemotePromptInjectionFilterSection({
             ) : (
               <>
                 <div className="session-panel-caption">
-                  {translate('chatInspector.t14Desc')}
+                  {translate('chatInspector.pfFollowDesc')}
                 </div>
                 {/* 防御：开关关闭即删行，正常流不显示；外部写入导致 DB 仍有会话层
                     行时，提供显式恢复入口（与本地面板一致）。 */}

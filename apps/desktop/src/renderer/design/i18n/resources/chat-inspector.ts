@@ -159,7 +159,8 @@ export const CHAT_INSPECTOR_RESOURCE = {
     'chatInspector.tpl29Desc': '已复制 {{count}} 个{{scope}}环境变量',
     'chatInspector.tpl30Desc': '已导入并保存 {{count}} 个{{scope}}环境变量',
     'chatInspector.pfTitle': '提示词注入',
-    'chatInspector.pfDesc': '勾选不注入的类别，减少每轮上下文占用；关闭 MCP 类别会同时移除对应工具',
+    'chatInspector.pfDesc':
+      '开关控制各项是否注入每轮上下文；关闭不需要的项可减少占用，关闭 MCP 类别会同时移除对应工具。锁定项为平台基础能力，始终注入',
     'chatInspector.pfGroupMcp': 'MCP 能力域',
     'chatInspector.pfGroupContext': '项目上下文',
     'chatInspector.pfGroupCatalog': '技能目录',
@@ -176,6 +177,8 @@ export const CHAT_INSPECTOR_RESOURCE = {
     'chatInspector.pfTokenBadge': '约 {{tokens}} tok',
     'chatInspector.pfCountBadge': '已禁用 {{count}} 项',
     'chatInspector.pfTakeoverDesc': '接管后本会话独立生效（可临时开回项目层禁项），不与项目层叠加',
+    'chatInspector.pfFollowDesc':
+      '当前会话继承项目层配置；开启上方「本会话独立配置」开关后可单独调整',
     'chatInspector.pfProjectContextNote': 'codex 引擎仍会原生读取项目内 AGENTS.md',
     'chatInspector.pfPlatformNote':
       'spark/codex 引擎下强制挂载（技能加载依赖），过滤仅对 claude 引擎完全生效',
@@ -359,7 +362,7 @@ export const CHAT_INSPECTOR_RESOURCE = {
     'chatInspector.tpl30Desc': 'Imported and saved {{count}} {{scope}} environment variables',
     'chatInspector.pfTitle': 'Prompt injection',
     'chatInspector.pfDesc':
-      'Choose categories to skip, reducing per-turn context; disabling an MCP category also removes its tools',
+      'Toggles control whether each section is injected into every turn; turn off unneeded ones to reduce usage. Disabling an MCP category also removes its tools. Locked sections are platform foundations and are always injected',
     'chatInspector.pfGroupMcp': 'MCP capabilities',
     'chatInspector.pfGroupContext': 'Project context',
     'chatInspector.pfGroupCatalog': 'Skill catalog',
@@ -377,10 +380,14 @@ export const CHAT_INSPECTOR_RESOURCE = {
     'chatInspector.pfCountBadge': '{{count}} disabled',
     'chatInspector.pfTakeoverDesc':
       'When overridden, this session uses its own list (can re-enable items disabled by the project); not merged',
-    'chatInspector.pfProjectContextNote': 'The codex engine still natively reads AGENTS.md in the project',
+    'chatInspector.pfFollowDesc':
+      'This session inherits the project layer; toggle on independent configuration above to adjust it',
+    'chatInspector.pfProjectContextNote':
+      'The codex engine still natively reads AGENTS.md in the project',
     'chatInspector.pfPlatformNote':
       'Force-mounted on spark/codex engines (skill loading depends on it); filtering only fully applies to the claude engine',
-    'chatInspector.pf.source.mcp.spark_platform': 'Platform management (app config, skills, schedules)',
+    'chatInspector.pf.source.mcp.spark_platform':
+      'Platform management (app config, skills, schedules)',
     'chatInspector.pf.source.mcp.spark_browser': 'Browser automation',
     'chatInspector.pf.source.mcp.spark_computer': 'Computer use',
     'chatInspector.pf.source.mcp.spark_media': 'Media generation',

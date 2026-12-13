@@ -9,12 +9,18 @@
  *
  * 样式直接复用本地面板的类名（session-panel / inspector-section /
  * session-panel-toggle / runtime-env-row / runtime-prompt-block 等，
- * 定义在 SessionPanelDesign.less + ChatInspectorPanel.less，随包全局生效），
+ * 定义在 SessionPanelDesign.less + ChatInspectorPanel.less，由本文件
+ * 直接 import 随 chunk 生效——远程 chunk 不含 chat 视图代码），
  * 数据通道走 /v1/sessions/:id/runtime-config + /v1/runtime-config/:kind。
  *
  * 助手/模型/权限/推理力度不在这里：本地语义里它们属于输入框参数栏，
  * 远程聊天输入框的 chips 已承载同链路能力（useRemoteComposerConfig）。
  */
+// 复用的本地面板类名样式必须随本组件引入：远程配置 tab 所在 chunk（独立远程
+// 窗口入口 + 主窗口 lazy 视图）不含 chat 视图 chunk，仅靠 chat 侧 import
+// 全局生效不成立，缺失会导致配置整页退化为浏览器默认样式（2026-12-01）。
+import '../chat/SessionPanelDesign.less'
+import '../chat/ChatInspectorPanel.less'
 import { useCallback, useEffect, useState } from 'react'
 import { Save } from 'lucide-react'
 import type { EnvVarItem } from '@spark/protocol'
@@ -131,7 +137,8 @@ export function RemoteSessionConfigPanel({ deviceId, sessionId }: RemoteSessionC
       if (saved) {
         toast.success(
           translate('chatInspector.tpl27Desc', {
-            scope: scope === 'project' ? translate('chatInspector.t5') : translate('chatInspector.t6'),
+            scope:
+              scope === 'project' ? translate('chatInspector.t5') : translate('chatInspector.t6'),
           }),
         )
       } else {
@@ -147,7 +154,8 @@ export function RemoteSessionConfigPanel({ deviceId, sessionId }: RemoteSessionC
       if (saved) {
         toast.success(
           translate('chatInspector.tpl28Desc', {
-            scope: scope === 'project' ? translate('chatInspector.t5') : translate('chatInspector.t6'),
+            scope:
+              scope === 'project' ? translate('chatInspector.t5') : translate('chatInspector.t6'),
           }),
         )
       } else {
@@ -166,7 +174,8 @@ export function RemoteSessionConfigPanel({ deviceId, sessionId }: RemoteSessionC
         toast.success(
           translate('chatInspector.tpl29Desc', {
             count,
-            scope: scope === 'project' ? translate('chatInspector.t5') : translate('chatInspector.t6'),
+            scope:
+              scope === 'project' ? translate('chatInspector.t5') : translate('chatInspector.t6'),
           }),
         )
       } catch (err) {
@@ -240,7 +249,9 @@ export function RemoteSessionConfigPanel({ deviceId, sessionId }: RemoteSessionC
           </span>
         </div>
         <div className="session-panel-caption">
-          {scope === 'project' ? translate('chatInspector.t13') : translate('chatInspector.t14Desc')}
+          {scope === 'project'
+            ? translate('chatInspector.t13')
+            : translate('chatInspector.t14Desc')}
         </div>
         {vars.length === 0 && <div className="runtime-env-empty">{placeholder}</div>}
         {vars.map((item, index) => (
