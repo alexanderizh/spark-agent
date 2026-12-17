@@ -1340,7 +1340,7 @@ describe('CodexAppServerExecutor', () => {
     })
   })
 
-  describe('载具能力：steer / compact（P2-2，载具级、未接线会话层）', () => {
+  describe('载具能力：steer / compact', () => {
     it('能力守卫：app-server 载具具备 steer/compact，其他 codex 载具不具备', () => {
       expect(isSteerCapable(new CodexAppServerExecutor())).toBe(true)
       expect(isCompactCapable(new CodexAppServerExecutor())).toBe(true)
@@ -1349,11 +1349,13 @@ describe('CodexAppServerExecutor', () => {
     })
 
     it('steer：turn 进行中发 turn/steer（input 数组 + expectedTurnId）', async () => {
+      let readyTurn: string | null = null
       const { journal, error } = await runScenario(
         { steps: [agentMessageDeltaStep('partial'), { kind: 'waitInterrupt' }] },
         {
           onEvent: (event, executor) => {
             if (event.type === 'assistant_message' && event.mode === 'delta') {
+              readyTurn = executor.steerableTurnId
               void executor
                 .steer('补充要求：改用中文回答')
                 .then(() => {
@@ -1367,6 +1369,7 @@ describe('CodexAppServerExecutor', () => {
         },
       )
       expect(error).toBeNull()
+      expect(readyTurn).toBe(TURN_ID)
       const steerRequest = journal.find((e) => e.kind === 'request' && e.method === 'turn/steer')
       expect(steerRequest?.params).toMatchObject({
         input: [{ type: 'text', text: '补充要求：改用中文回答' }],

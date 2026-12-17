@@ -75,10 +75,11 @@ export interface RewindCapableExecutor extends EngineExecutor {
 
 /**
  * 能力接口：turn 中追加输入（steer）——app-server 载具经 `turn/steer` 将
- * 用户补充要求注入进行中的 turn（P2-2 载具级能力；会话层消费属跨引擎
- * 产品决策，见方案文档 Phase 2 记录，当前未接线）。
+ * 用户补充要求注入进行中的 turn。
  */
 export interface SteerCapableExecutor extends EngineExecutor {
+  /** 仅在服务端已接受 turn/start 后暴露 Spark 轮次。 */
+  readonly steerableTurnId: string | null
   steer(input: string): Promise<void>
 }
 
@@ -148,7 +149,7 @@ export const isRewindCapable = (e: CapabilityProbe): e is CapabilityProbe & Rewi
   typeof (e as Partial<RewindCapableExecutor>).rewindFiles === 'function'
 
 export const isSteerCapable = (e: CapabilityProbe): e is CapabilityProbe & SteerCapableExecutor =>
-  typeof (e as Partial<SteerCapableExecutor>).steer === 'function'
+  typeof e.steer === 'function' && 'steerableTurnId' in e
 
 export const isCompactCapable = (
   e: CapabilityProbe,

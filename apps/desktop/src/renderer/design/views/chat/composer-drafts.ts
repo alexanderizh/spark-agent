@@ -206,6 +206,21 @@ export function restoreComposerDraftBucket(bucket: string, draft: ComposerDraftS
   )
 }
 
+/** 追加回执可能晚于原 Composer 卸载，仅移除该次提交的文本。 */
+export function clearSteeredDraftText(bucket: string, text: string): void {
+  try {
+    const raw = window.localStorage.getItem(bucketStorageKey(bucket))
+    if (raw == null) return
+    const draft = sanitizeDraft(JSON.parse(raw))
+    if (draft?.value !== text) return
+    draft.value = ''
+    if (isEmptyDraft(draft)) removeComposerDraftBucket(bucket)
+    else writeComposerDraftBucket(bucket, draft)
+  } catch {
+    // 与读取草稿一致，存储不可用或内容损坏时保留原数据。
+  }
+}
+
 /** 删一个 bucket（O(1) removeItem） */
 export function removeComposerDraftBucket(bucket: string): void {
   if (typeof window === 'undefined') return

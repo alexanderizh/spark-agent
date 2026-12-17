@@ -204,7 +204,7 @@ import {
   type OptimisticUserSendCallbacks,
   type OptimisticUserSendLifecycle,
 } from './optimistic-user-messages'
-import { createSubmitGate } from './submit-gate'
+import { useTurnSteering } from './useTurnSteering'
 import {
   resolveComposerPrimaryAction,
   resolveComposerPrimaryActionTitle,
@@ -1023,7 +1023,6 @@ export function ComposerV2({
   // ── Escape double-press interrupt ──
   const escapeTimestampRef = useRef(0)
   const voiceInputActiveRef = useRef(false)
-  const submitGateRef = useRef(createSubmitGate())
   const [escapeConfirm, setEscapeConfirm] = useState(false)
   const { invoke: sendTurn } = useIpcInvoke('session:submit-turn')
   const { invoke: openFileDialog } = useIpcInvoke('dialog:open-file')
@@ -2713,7 +2712,7 @@ export function ComposerV2({
 
   const handleSend = async () => {
     if (!canSubmit || voiceInputActiveRef.current) return
-    if (!submitGateRef.current.tryEnter()) return
+    if (!steer.gate.tryEnter()) return
     setTextEditMenu(null)
     // 兜底占位文本与引用拼接规则共用同一常量（composer-reference-blocks），避免两处字面量漂移
     const rawText =
@@ -2778,7 +2777,7 @@ export function ComposerV2({
     try {
       await dispatchMessage(text, turnAttachments, replySnapshot, draftState)
     } finally {
-      submitGateRef.current.leave()
+      steer.gate.leave()
     }
   }
 
@@ -3412,6 +3411,25 @@ export function ComposerV2({
 
   const voiceInputActive =
     voice.status === 'starting' || voice.status === 'recording' || voice.status === 'stopping'
+  const steer = useTurnSteering(
+    draftBucketKey,
+    isWorking &&
+      !sending &&
+      !voiceInputActive &&
+      value.trim().length > 0 &&
+      attachments.length === 0 &&
+      codeReferences.length === 0 &&
+      commitReferences.length === 0 &&
+      browserReferences.length === 0 &&
+      sessionReferences.length === 0 &&
+      replyTo == null &&
+      pendingMention == null
+      ? session?.id ?? null
+      : null,
+    value,
+    setDrafts,
+    draftWriterRef,
+  )
   useLayoutEffect(() => {
     voiceInputActiveRef.current = voiceInputActive
   }, [voiceInputActive])
@@ -4036,7 +4054,7 @@ export function ComposerV2({
     request: revisionRequest,
     sessionId: session?.id ?? null,
     providerAvailable: selectedProvider != null,
-    submitGate: submitGateRef.current,
+    submitGate: steer.gate,
     setSending,
     dispatchMessage,
     ...(onRevisionConsumed != null ? { onConsumed: onRevisionConsumed } : {}),
@@ -4280,10 +4298,10 @@ export function ComposerV2({
             <QuickReplySuggestions
               replies={activeQuickReplies.replies}
               onSelect={(reply) => {
-                if (selectedProvider == null || !submitGateRef.current.tryEnter()) return
+                if (selectedProvider == null || !steer.gate.tryEnter()) return
                 const message = buildQuickReplyMessage(reply, value)
                 setValue('')
-                void dispatchMessage(message, [], null).finally(() => submitGateRef.current.leave())
+                void dispatchMessage(message, [], null).finally(() => steer.gate.leave())
               }}
               onDismiss={() => setDismissedQuickReplyKey(activeQuickReplies.key)}
             />
@@ -4757,6 +4775,16 @@ export function ComposerV2({
               disabled={sending}
               onClick={() => void handleVoiceToggle()}
             />
+            {steer.available && (
+              <button
+                type="button"
+                className="btn sm"
+                disabled={steer.pending}
+                onClick={() => void steer.send()}
+              >
+                {translate('composerV2.steer')}
+              </button>
+            )}
             <button
               className={`composer-send-round ${sending ? 'is-sending' : ''} ${primaryAction === 'stop' ? 'is-stopping' : ''}`}
               title={resolveComposerPrimaryActionTitle(
@@ -4767,7 +4795,9 @@ export function ComposerV2({
               )}
               onClick={() => void handlePrimaryAction()}
               disabled={
-                primaryAction === 'stop' ? session?.id == null : voiceInputActive || !canSubmit
+                primaryAction === 'stop'
+                  ? session?.id == null
+                  : steer.pending || voiceInputActive || !canSubmit
               }
             >
               {sending ? (
@@ -5002,7 +5032,7 @@ export function ComposerV2({
             <button
               className="btn primary sm composer-send-btn"
               onClick={() => void handleSend()}
-              disabled={voiceInputActive || !canSubmit}
+              disabled={steer.pending || voiceInputActive || !canSubmit}
             >
               {sending ? (
                 <Icons.Spinner size={12} />
