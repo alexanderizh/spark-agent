@@ -1152,6 +1152,12 @@ export const IpcSchemaRegistry = {
   'session:reorder-queued-turns': SessionReorderQueuedTurnsRequestSchema,
   'session:send-queued-turn-now': SessionSendQueuedTurnNowRequestSchema,
   'session:resume-queue': SessionResumeQueueRequestSchema,
+  'session:steer-target': z.object({ sessionId: SessionIdSchema }),
+  'session:steer': z.object({
+    sessionId: SessionIdSchema,
+    turnId: TurnIdSchema,
+    text: z.string().trim().min(1),
+  }).strict(),
   'session:cancel': SessionCancelRequestSchema,
   'session:reject-plan': SessionRejectPlanRequestSchema,
   'session:get-history': SessionGetHistoryRequestSchema,

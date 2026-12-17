@@ -7731,6 +7731,8 @@ export interface IpcChannelMap
     SessionSendQueuedTurnNowResponse,
   ]
   'session:resume-queue': [SessionResumeQueueRequest, SessionResumeQueueResponse]
+  'session:steer-target': [{ sessionId: SessionId }, { turnId: string | null }]
+  'session:steer': [{ sessionId: SessionId; turnId: string; text: string }, { accepted: boolean }]
   'session:cancel': [SessionCancelRequest, SessionCancelResponse]
   'session:reject-plan': [SessionRejectPlanRequest, SessionRejectPlanResponse]
   'session:get-history': [SessionGetHistoryRequest, SessionGetHistoryResponse]

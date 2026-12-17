@@ -250,6 +250,7 @@ import { resolveSparkUpstreamProtocol } from '../sdk/index.js'
 export { createCodexExecutorForConfig } from './session/engine-registry.js'
 
 // ─── P1-W2-D1 turn 所有权注册表（迁出至 ./session/turn-registry.ts）───
+import { TurnSteering } from './session/turn-steering.js'
 import { TurnRegistry } from './session/turn-registry.js'
 import {
   applyQueueRuntimeSelection,
@@ -1194,6 +1195,7 @@ export class SessionService {
    * 六集合全部私有于 registry，本类经窄方法操作 —— 不变式见 turn-registry.ts。
    */
   private readonly turnRegistry = new TurnRegistry()
+  readonly steering = new TurnSteering(this.turnRegistry)
   private disposing = false
   private disposePromise: Promise<void> | null = null
   private pendingTurns = new Map<string, PendingTurn[]>()

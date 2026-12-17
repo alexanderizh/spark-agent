@@ -6,6 +6,9 @@
  */
 export const COMPOSER_V2_RESOURCE = {
   zh: {
+    'composerV2.steer': "追加到本轮",
+    'composerV2.steerAccepted': "已追加到本轮",
+    'composerV2.steerFailed': "追加失败，请确认本轮仍在运行",
     'composerV2.t1': "剪切",
     'composerV2.t2': "复制",
     'composerV2.t3': "粘贴为文本",
@@ -204,6 +207,9 @@ export const COMPOSER_V2_RESOURCE = {
     'composerV2.tpl21b': " · 成员",
   },
   en: {
+    'composerV2.steer': "Add to current turn",
+    'composerV2.steerAccepted': "Added to current turn",
+    'composerV2.steerFailed': "Could not add instructions. Check that the turn is still running.",
     'composerV2.t1': "Cut",
     'composerV2.t2': "Copy",
     'composerV2.t3': "Paste as text",
