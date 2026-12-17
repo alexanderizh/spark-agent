@@ -21,6 +21,17 @@ import {
 const pendingSessions = new Set<string>()
 const subscribers = new Set<(bucket: string, acceptedText?: string) => void>()
 
+function readQueuePreference(): boolean {
+  try {
+    return (
+      JSON.parse(window.localStorage.getItem('spark-settings-general') ?? '{}')
+        ?.followUpBehavior === 'queue'
+    )
+  } catch {
+    return false
+  }
+}
+
 export function useTurnSteering(
   bucket: string,
   sessionId: SessionId | null,
@@ -29,6 +40,16 @@ export function useTurnSteering(
   writer: RefObject<ComposerDraftWriter | null>,
 ) {
   const { toast } = useToast()
+  const [queueByDefault, setQueueByDefault] = useState(readQueuePreference)
+  useEffect(() => {
+    const refresh = () => setQueueByDefault(readQueuePreference())
+    window.addEventListener('spark-settings-updated', refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener('spark-settings-updated', refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [])
   const [target, setTarget] = useState<{ sessionId: SessionId; turnId: string } | null>(null)
   const [pending, setPending] = useState(() => new Set(pendingSessions))
   const gate = useMemo(() => {
@@ -83,8 +104,14 @@ export function useTurnSteering(
     }
   }, [sessionId])
 
+  const available =
+    target != null &&
+    target.sessionId === sessionId &&
+    value.trim().length > 0 &&
+    !value.trimStart().startsWith('/')
   const send = async () => {
     if (
+      !available ||
       !target ||
       target.sessionId !== sessionId ||
       target.sessionId !== bucket ||
@@ -114,7 +141,8 @@ export function useTurnSteering(
     }
   }
   return {
-    available: target != null && target.sessionId === sessionId,
+    available,
+    shouldSteer: (alternate = false) => available && queueByDefault === alternate,
     pending: pending.has(bucket),
     gate,
     send,

@@ -140,6 +140,7 @@ function localStorageKeyToCategory(key: string): string {
 }
 
 type GeneralSettings = {
+  followUpBehavior: 'steer' | 'queue'
   userName: string
   language: string
   autoStart: boolean
@@ -177,6 +178,7 @@ type RuntimePermissionModeOption = {
 }
 
 const DEFAULT_GENERAL: GeneralSettings = {
+  followUpBehavior: 'steer',
   userName: 'User',
   language: resolveSupportedLanguage(undefined),
   autoStart: false,
@@ -854,6 +856,23 @@ function GeneralSection() {
             ),
             value: language,
           }))}
+        />
+
+        <label>
+          {translate('settingsView.followUp')}
+          <span className="sub">
+            {translate(s.followUpBehavior === 'queue' ? 'settingsView.altSteer' : 'settingsView.altQueue', {
+              shortcut: formatShortcut('Enter'),
+            })}
+          </span>
+        </label>
+        <Select
+          value={s.followUpBehavior ?? 'steer'}
+          onChange={(followUpBehavior) => set({ followUpBehavior })}
+          options={[
+            { label: translate('composerV2.steer'), value: 'steer' },
+            { label: translate('settingsView.queue'), value: 'queue' },
+          ]}
         />
 
         <label>

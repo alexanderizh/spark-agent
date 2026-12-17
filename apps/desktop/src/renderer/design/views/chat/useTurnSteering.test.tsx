@@ -96,8 +96,35 @@ it('hides unsupported and ignores late capability replies from another session',
   await show('b')
   await act(async () => resolve({ turnId: 'one' }))
   expect(action.available).toBe(false)
+  expect(action.shouldSteer()).toBe(false)
+  expect(action.shouldSteer(true)).toBe(false)
   await action.send()
   expect(invoke).toHaveBeenCalledTimes(2)
+})
+
+it('steers by default and inverts the configured behavior only for the modified send', async () => {
+  await show('a')
+  expect(action.shouldSteer()).toBe(true)
+  expect(action.shouldSteer(true)).toBe(false)
+  expect(action.shouldSteer()).toBe(true)
+  act(() => {
+    localStorage.setItem('spark-settings-general', JSON.stringify({ followUpBehavior: 'queue' }))
+    window.dispatchEvent(new CustomEvent('spark-settings-updated'))
+  })
+  expect(action.shouldSteer()).toBe(false)
+  expect(action.shouldSteer(true)).toBe(true)
+  expect(action.shouldSteer()).toBe(false)
+})
+
+it('never steers a slash command or empty draft', async () => {
+  await show('a')
+  for (const text of ['  /copy', '   ']) {
+    act(() => edit(text))
+    expect(action.shouldSteer()).toBe(false)
+    expect(action.shouldSteer(true)).toBe(false)
+    await action.send()
+  }
+  expect(invoke).not.toHaveBeenCalledWith('session:steer', expect.anything())
 })
 
 it('locks out duplicate clicks and normal submission, clears only the original draft', async () => {

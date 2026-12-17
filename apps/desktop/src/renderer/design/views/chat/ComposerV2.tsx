@@ -1339,7 +1339,6 @@ export function ComposerV2({
     selectedProvider != null &&
     hasExecutableComposerModel(selectedProvider, effectiveModelId) &&
     !needsTeamSelection
-  const primaryAction = resolveComposerPrimaryAction(isWorking, canSubmit)
   const showTaskQueue = queuedMessages.length > 0
   const runningTeamAgents = useMemo(() => {
     const uniqueIds = resolveComposerRunningAgentIds({
@@ -2710,8 +2709,10 @@ export function ComposerV2({
     [setAttachments],
   )
 
-  const handleSend = async () => {
-    if (!canSubmit || voiceInputActiveRef.current) return
+  const handleSend = async (alternate = false) => {
+    if (voiceInputActiveRef.current || steer.pending) return
+    if (steer.shouldSteer(alternate)) return steer.send()
+    if (!canSubmit) return
     if (!steer.gate.tryEnter()) return
     setTextEditMenu(null)
     // 兜底占位文本与引用拼接规则共用同一常量（composer-reference-blocks），避免两处字面量漂移
@@ -3416,7 +3417,6 @@ export function ComposerV2({
     isWorking &&
       !sending &&
       !voiceInputActive &&
-      value.trim().length > 0 &&
       attachments.length === 0 &&
       codeReferences.length === 0 &&
       commitReferences.length === 0 &&
@@ -3430,6 +3430,9 @@ export function ComposerV2({
     setDrafts,
     draftWriterRef,
   )
+  const steerByDefault = steer.shouldSteer()
+  const primaryAction = resolveComposerPrimaryAction(isWorking, canSubmit || steerByDefault)
+  const sendDisabled = steer.pending || voiceInputActive || (!canSubmit && !steerByDefault)
   useLayoutEffect(() => {
     voiceInputActiveRef.current = voiceInputActive
   }, [voiceInputActive])
@@ -3742,9 +3745,11 @@ export function ComposerV2({
     }
 
     // ── Enter: send message ──
-    if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      const alternate = event.metaKey || event.ctrlKey
+      if (alternate && (!isWorking || event.altKey)) return
       event.preventDefault()
-      void handleSend()
+      if (!event.repeat) void handleSend(alternate)
     }
   }
 
@@ -4666,7 +4671,15 @@ export function ComposerV2({
               </button>
             </div>
           )}
-          <div className="composer-input-shell">
+          <div
+            className="composer-input-shell"
+            onKeyDownCapture={(event) => {
+              // 在 Lexical 插入换行前处理运行中的发送，否则回执无法匹配原草稿。
+              if (!isWorking || event.key !== 'Enter' || event.shiftKey) return
+              handleKeyDown(event)
+              if (event.defaultPrevented) event.stopPropagation()
+            }}
+          >
             <ComposerLexicalInput
               ref={textareaRef}
               value={voiceDisplayValue}
@@ -4775,30 +4788,20 @@ export function ComposerV2({
               disabled={sending}
               onClick={() => void handleVoiceToggle()}
             />
-            {steer.available && (
-              <button
-                type="button"
-                className="btn sm"
-                disabled={steer.pending}
-                onClick={() => void steer.send()}
-              >
-                {translate('composerV2.steer')}
-              </button>
-            )}
             <button
               className={`composer-send-round ${sending ? 'is-sending' : ''} ${primaryAction === 'stop' ? 'is-stopping' : ''}`}
-              title={resolveComposerPrimaryActionTitle(
-                primaryAction,
-                isWorking,
-                voiceInputActive,
-                needsTeamSelection,
-              )}
-              onClick={() => void handlePrimaryAction()}
-              disabled={
-                primaryAction === 'stop'
-                  ? session?.id == null
-                  : steer.pending || voiceInputActive || !canSubmit
+              title={
+                steerByDefault
+                  ? translate('composerV2.steer')
+                  : resolveComposerPrimaryActionTitle(
+                      primaryAction,
+                      isWorking,
+                      voiceInputActive,
+                      needsTeamSelection,
+                    )
               }
+              onClick={() => void handlePrimaryAction()}
+              disabled={primaryAction === 'stop' ? session?.id == null : sendDisabled}
             >
               {sending ? (
                 <Icons.Spinner size={14} />
@@ -5032,16 +5035,16 @@ export function ComposerV2({
             <button
               className="btn primary sm composer-send-btn"
               onClick={() => void handleSend()}
-              disabled={steer.pending || voiceInputActive || !canSubmit}
+              disabled={sendDisabled}
             >
               {sending ? (
                 <Icons.Spinner size={12} />
-              ) : isBusy ? (
+              ) : isBusy && !steerByDefault ? (
                 <Icons.Clock size={12} />
               ) : (
                 <Icons.Send size={12} />
               )}
-              {isBusy ? translate('composerV2.t89') : translate('composerV2.t90')}
+              {isBusy && !steerByDefault ? translate('composerV2.t89') : translate('composerV2.t90')}
             </button>
           </div>
         </div>
