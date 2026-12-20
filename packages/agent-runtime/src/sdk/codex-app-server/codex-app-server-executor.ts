@@ -1,3 +1,5 @@
+import { CodexImageEvents, logCodexImageResult } from '../codex-image-events.js'
+import { withCodexChannelImage } from '../codex-channel-image.js'
 import { randomUUID } from 'node:crypto'
 import { resolveCodexHome, withCodexHome } from '../codex-home.js'
 import type { AgentEvent, TurnRuntimeMetrics } from '@spark/protocol'
@@ -124,6 +126,7 @@ export interface CodexAppServerExecutorOptions {
 
 /** 单个 turn 的流式累积状态（delta 原生，无需前缀切片推断）。 */
 type AppServerStreamState = {
+  images: CodexImageEvents
   rawText: string
   rawTextSegmentId: string | null
   textSegmentCounter: number
@@ -323,7 +326,9 @@ export class CodexAppServerExecutor
     config: SDKExecutorConfig,
   ): Promise<void> {
     this.cancelRequested = false
-    const effectiveConfig = await withCodexModelCatalog(await withCodexHome(config))
+    const effectiveConfig = withCodexChannelImage(
+      await withCodexModelCatalog(await withCodexHome(config)),
+    )
     const skillIsolation = resolveCodexSkillIsolation(effectiveConfig.workspaceRootPath, {
       ...process.env,
       ...effectiveConfig.codexCliProvider?.env,
@@ -375,6 +380,7 @@ export class CodexAppServerExecutor
     this.activeClient = client
     this.activeThreadId = threadId
     const state: AppServerStreamState = {
+      images: new CodexImageEvents(effectiveConfig),
       rawText: '',
       rawTextSegmentId: null,
       textSegmentCounter: 0,
@@ -509,8 +515,11 @@ export class CodexAppServerExecutor
         throw new Error('codex app-server turn/start returned no turn id')
       }
       this.activeServerTurnId = serverTurnId
+      // bindTurn 同步回放早到的通知，回放期间 cancel 已有 turnId，会自行发送
+      // interrupt。只对绑定前发生的取消走原先的 kill 兜底。
+      const cancelledBeforeBinding = this.cancelRequested
       route.bindTurn(serverTurnId)
-      if (this.cancelRequested) {
+      if (cancelledBeforeBinding) {
         // cancel 在 turn/start 返回前到达且尚未拿到 turnId：杀进程，
         // 进程退出会触发 processFailure / pending reject，进入下方取消收尾。
         client.kill()
@@ -1118,6 +1127,17 @@ export class CodexAppServerExecutor
         }
       | undefined
     if (item == null || typeof item.type !== 'string' || typeof item.id !== 'string') return
+    if (
+      state.images.handle(
+        item,
+        completed,
+        () => this.makeCurrentBase(),
+        (event) => this.emit(event),
+      )
+    ) {
+      state.toolCalledSinceText = true
+      return
+    }
     // 注意：每个 emit 独立 makeCurrentBase()——事件 id 是 agent_events 主键，
     // 一次生成多事件复用会触发 UNIQUE constraint failed（生产 0.10.13 崩溃事故）。
     switch (item.type) {
@@ -1444,6 +1464,7 @@ export class CodexAppServerExecutor
   }
 
   private emit(event: AgentEvent): void {
+    logCodexImageResult(event)
     this.streamTerminalizer?.observe(event)
     for (const listener of this.listeners) listener(event)
   }

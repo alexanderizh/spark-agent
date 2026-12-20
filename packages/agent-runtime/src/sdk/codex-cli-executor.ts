@@ -1,3 +1,9 @@
+import { CodexImageEvents, logCodexImageResult } from './codex-image-events.js'
+import {
+  withCodexChannelImage,
+  CodexImageServer,
+  codexChannelImagePrompt,
+} from './codex-channel-image.js'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -104,7 +110,9 @@ export class CodexCliExecutor implements EngineExecutor {
     config: SDKExecutorConfig,
   ): Promise<void> {
     this.cancelled = false
-    const effectiveConfig = await withCodexModelCatalog(await withCodexHome(config))
+    const effectiveConfig = withCodexChannelImage(
+      await withCodexModelCatalog(await withCodexHome(config)),
+    )
     const skillIsolation = resolveCodexSkillIsolation(effectiveConfig.workspaceRootPath, {
       ...process.env,
       ...effectiveConfig.codexCliProvider?.env,
@@ -310,6 +318,7 @@ export class CodexCliExecutor implements EngineExecutor {
     config: SDKExecutorConfig,
   ): Promise<CodexRunResult> {
     return new Promise((resolve, reject) => {
+      const images = new CodexImageEvents(config)
       let stdout = ''
       let stderr = ''
       let assistantText = ''
@@ -361,12 +370,24 @@ export class CodexCliExecutor implements EngineExecutor {
 
         child.stdout.on('data', (chunk: Buffer) => {
           const text = chunk.toString()
-          stdout += text
           lineBuffer += text
           const lines = lineBuffer.split(/\r?\n/)
           lineBuffer = lines.pop() ?? ''
           for (const line of lines) {
             const parsed = parseCodexJsonLine(line)
+            if (
+              parsed &&
+              images.handle(
+                parsed.item,
+                parsed.type === 'item.completed' || parsed.type === 'completed',
+                makeBase,
+                (event) => this.emit(event),
+              )
+            ) {
+              streamState.toolCalledSinceContent = true
+              continue
+            }
+            stdout += `${line}\n`
             if (parsed == null) {
               terminalOutputEmitted =
                 this.emitTerminalLine(line, 'stdout', makeBase) || terminalOutputEmitted
@@ -438,7 +459,17 @@ export class CodexCliExecutor implements EngineExecutor {
           if (attemptIndex !== candidateIndex) return
           settled = true
           const tail = lineBuffer.trim()
-          if (tail.length > 0) {
+          const parsedTail = parseCodexJsonLine(tail)
+          if (
+            tail.length > 0 &&
+            !images.handle(
+              parsedTail?.item,
+              parsedTail?.type === 'item.completed' || parsedTail?.type === 'completed',
+              makeBase,
+              (event) => this.emit(event),
+            )
+          ) {
+            stdout += tail
             terminalOutputEmitted =
               this.emitTerminalLine(tail, 'stdout', makeBase) || terminalOutputEmitted
           }
@@ -505,6 +536,7 @@ export class CodexCliExecutor implements EngineExecutor {
   }
 
   private emit(event: AgentEvent): void {
+    logCodexImageResult(event)
     this.streamTerminalizer?.observe(event)
     for (const listener of this.listeners) listener(event)
   }
@@ -694,6 +726,7 @@ function buildCodexPrompt(userMessage: string, config: SDKExecutorConfig): strin
       ? `# Spark Skills\n${config.skillSystemPrompt}`
       : '',
     buildMcpPrompt(config.mcpServers),
+    codexChannelImagePrompt(config),
     buildPromptWithAttachments(userMessage, config.attachments),
   ].filter((section) => section.trim().length > 0)
   return sections.join('\n\n')
@@ -763,6 +796,12 @@ function buildCodexMcpConfigArgs(
     result.push(`mcp_servers.${name}.command=${tomlString(server.command)}`)
     if (approvalMode != null) {
       result.push(`mcp_servers.${name}.default_tools_approval_mode=${tomlString(approvalMode)}`)
+    }
+    if (server instanceof CodexImageServer) {
+      result.push(
+        `mcp_servers.${name}.env_vars=${tomlArray([server.envKey])}`,
+        `mcp_servers.${name}.tool_timeout_sec=${server.toolTimeoutSec}`,
+      )
     }
     if (server.args != null) result.push(`mcp_servers.${name}.args=${tomlArray(server.args)}`)
     if (server.cwd != null) result.push(`mcp_servers.${name}.cwd=${tomlString(server.cwd)}`)

@@ -1,3 +1,9 @@
+import { CodexImageEvents, logCodexImageResult } from './codex-image-events.js'
+import {
+  withCodexChannelImage,
+  CodexImageServer,
+  codexChannelImagePrompt,
+} from './codex-channel-image.js'
 import { randomUUID } from 'node:crypto'
 import { withCodexHome } from './codex-home.js'
 import { existsSync } from 'node:fs'
@@ -60,6 +66,7 @@ export type CodexConfigValue = string | number | boolean | CodexConfigValue[] | 
 export type CodexConfigObject = { [key: string]: CodexConfigValue }
 type BundledCodexCli = { executablePath: string; pathDirs: string[] }
 type StreamState = {
+  images: CodexImageEvents
   textByItemId: Map<string, string>
   textSegmentIdByItemId: Map<string, string>
   textSegmentCounter: number
@@ -142,7 +149,9 @@ export class CodexSdkExecutor implements EngineExecutor {
     userMessage: string,
     config: SDKExecutorConfig,
   ): Promise<void> {
-    const effectiveConfig = await withCodexModelCatalog(await withCodexHome(config))
+    const effectiveConfig = withCodexChannelImage(
+      await withCodexModelCatalog(await withCodexHome(config)),
+    )
     const makeBase = (): EventBase => ({
       id: randomUUID(),
       sessionId,
@@ -219,6 +228,7 @@ export class CodexSdkExecutor implements EngineExecutor {
       this.thread = thread
 
       const state: StreamState = {
+        images: new CodexImageEvents(effectiveConfig),
         textByItemId: new Map(),
         textSegmentIdByItemId: new Map(),
         textSegmentCounter: 0,
@@ -388,6 +398,10 @@ export class CodexSdkExecutor implements EngineExecutor {
     state: StreamState,
   ): void {
     const completed = eventType === 'item.completed'
+    if (state.images.handle(item, completed, makeBase, (event) => this.emit(event))) {
+      state.toolCalledSinceText = true
+      return
+    }
     switch (item.type) {
       case 'agent_message': {
         const segmentId = codexSdkTextSegmentId(state, item.id, makeBase().turnId, item.text)
@@ -690,6 +704,7 @@ export class CodexSdkExecutor implements EngineExecutor {
   }
 
   private emit(event: AgentEvent): void {
+    logCodexImageResult(event)
     this.streamTerminalizer?.observe(event)
     for (const listener of this.listeners) listener(event)
   }
@@ -914,6 +929,9 @@ export function buildCodexMcpConfig(
     if (server.command == null) continue
     servers[name] = {
       command: server.command,
+      ...(server instanceof CodexImageServer
+        ? { env_vars: [server.envKey], tool_timeout_sec: server.toolTimeoutSec }
+        : {}),
       ...(approvalMode != null ? { default_tools_approval_mode: approvalMode } : {}),
       ...(server.args != null ? { args: server.args } : {}),
       ...(server.cwd != null ? { cwd: server.cwd } : {}),
@@ -987,6 +1005,7 @@ export function buildCodexSdkPrompt(userMessage: string, config: SDKExecutorConf
       ? `# Spark Skills\n${config.skillSystemPrompt}`
       : '',
     buildMcpPrompt(config.mcpServers),
+    codexChannelImagePrompt(config),
     buildPromptWithAttachments(userMessage, config.attachments),
   ].filter((section) => section.trim().length > 0)
   return sections.join('\n\n')
