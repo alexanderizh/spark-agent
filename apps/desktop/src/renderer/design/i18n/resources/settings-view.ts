@@ -7,6 +7,10 @@
  */
 export const SETTINGS_VIEW_RESOURCE = {
   zh: {
+    'settingsView.queue': "排队到下一轮",
+    'settingsView.followUp': "运行中发送",
+    'settingsView.altQueue': "按 {{shortcut}} 临时排队。不支持追加时自动排队。",
+    'settingsView.altSteer': "按 {{shortcut}} 临时追加到当前轮次（仅限支持的会话）。",
     'settingsView.t1': "官网版本中心",
     'settingsView.t2': "尚未确定",
     'settingsView.t3': "通用",
@@ -580,6 +584,10 @@ export const SETTINGS_VIEW_RESOURCE = {
     'settingsView.tpl50cDesc': "。不影响会话与业务数据。",
   },
   en: {
+    'settingsView.queue': "Queue for next turn",
+    'settingsView.followUp': "Follow-up behavior",
+    'settingsView.altQueue': "Press {{shortcut}} to queue once. Unsupported sessions always queue.",
+    'settingsView.altSteer': "Press {{shortcut}} to steer once in supported sessions.",
     'settingsView.t1': "Official version center",
     'settingsView.t2': "Not set",
     'settingsView.t3': "General",

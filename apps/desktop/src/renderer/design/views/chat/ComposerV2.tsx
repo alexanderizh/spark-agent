@@ -204,7 +204,7 @@ import {
   type OptimisticUserSendCallbacks,
   type OptimisticUserSendLifecycle,
 } from './optimistic-user-messages'
-import { createSubmitGate } from './submit-gate'
+import { useTurnSteering } from './useTurnSteering'
 import {
   resolveComposerPrimaryAction,
   resolveComposerPrimaryActionTitle,
@@ -1023,7 +1023,6 @@ export function ComposerV2({
   // ── Escape double-press interrupt ──
   const escapeTimestampRef = useRef(0)
   const voiceInputActiveRef = useRef(false)
-  const submitGateRef = useRef(createSubmitGate())
   const [escapeConfirm, setEscapeConfirm] = useState(false)
   const { invoke: sendTurn } = useIpcInvoke('session:submit-turn')
   const { invoke: openFileDialog } = useIpcInvoke('dialog:open-file')
@@ -1340,7 +1339,6 @@ export function ComposerV2({
     selectedProvider != null &&
     hasExecutableComposerModel(selectedProvider, effectiveModelId) &&
     !needsTeamSelection
-  const primaryAction = resolveComposerPrimaryAction(isWorking, canSubmit)
   const showTaskQueue = queuedMessages.length > 0
   const runningTeamAgents = useMemo(() => {
     const uniqueIds = resolveComposerRunningAgentIds({
@@ -2711,9 +2709,11 @@ export function ComposerV2({
     [setAttachments],
   )
 
-  const handleSend = async () => {
-    if (!canSubmit || voiceInputActiveRef.current) return
-    if (!submitGateRef.current.tryEnter()) return
+  const handleSend = async (alternate = false) => {
+    if (voiceInputActiveRef.current || steer.pending) return
+    if (steer.shouldSteer(alternate)) return steer.send()
+    if (!canSubmit) return
+    if (!steer.gate.tryEnter()) return
     setTextEditMenu(null)
     // 兜底占位文本与引用拼接规则共用同一常量（composer-reference-blocks），避免两处字面量漂移
     const rawText =
@@ -2778,7 +2778,7 @@ export function ComposerV2({
     try {
       await dispatchMessage(text, turnAttachments, replySnapshot, draftState)
     } finally {
-      submitGateRef.current.leave()
+      steer.gate.leave()
     }
   }
 
@@ -3412,6 +3412,27 @@ export function ComposerV2({
 
   const voiceInputActive =
     voice.status === 'starting' || voice.status === 'recording' || voice.status === 'stopping'
+  const steer = useTurnSteering(
+    draftBucketKey,
+    isWorking &&
+      !sending &&
+      !voiceInputActive &&
+      attachments.length === 0 &&
+      codeReferences.length === 0 &&
+      commitReferences.length === 0 &&
+      browserReferences.length === 0 &&
+      sessionReferences.length === 0 &&
+      replyTo == null &&
+      pendingMention == null
+      ? session?.id ?? null
+      : null,
+    value,
+    setDrafts,
+    draftWriterRef,
+  )
+  const steerByDefault = steer.shouldSteer()
+  const primaryAction = resolveComposerPrimaryAction(isWorking, canSubmit || steerByDefault)
+  const sendDisabled = steer.pending || voiceInputActive || (!canSubmit && !steerByDefault)
   useLayoutEffect(() => {
     voiceInputActiveRef.current = voiceInputActive
   }, [voiceInputActive])
@@ -3724,9 +3745,11 @@ export function ComposerV2({
     }
 
     // ── Enter: send message ──
-    if (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      const alternate = event.metaKey || event.ctrlKey
+      if (alternate && (!isWorking || event.altKey)) return
       event.preventDefault()
-      void handleSend()
+      if (!event.repeat) void handleSend(alternate)
     }
   }
 
@@ -4036,7 +4059,7 @@ export function ComposerV2({
     request: revisionRequest,
     sessionId: session?.id ?? null,
     providerAvailable: selectedProvider != null,
-    submitGate: submitGateRef.current,
+    submitGate: steer.gate,
     setSending,
     dispatchMessage,
     ...(onRevisionConsumed != null ? { onConsumed: onRevisionConsumed } : {}),
@@ -4280,10 +4303,10 @@ export function ComposerV2({
             <QuickReplySuggestions
               replies={activeQuickReplies.replies}
               onSelect={(reply) => {
-                if (selectedProvider == null || !submitGateRef.current.tryEnter()) return
+                if (selectedProvider == null || !steer.gate.tryEnter()) return
                 const message = buildQuickReplyMessage(reply, value)
                 setValue('')
-                void dispatchMessage(message, [], null).finally(() => submitGateRef.current.leave())
+                void dispatchMessage(message, [], null).finally(() => steer.gate.leave())
               }}
               onDismiss={() => setDismissedQuickReplyKey(activeQuickReplies.key)}
             />
@@ -4648,7 +4671,15 @@ export function ComposerV2({
               </button>
             </div>
           )}
-          <div className="composer-input-shell">
+          <div
+            className="composer-input-shell"
+            onKeyDownCapture={(event) => {
+              // 在 Lexical 插入换行前处理运行中的发送，否则回执无法匹配原草稿。
+              if (!isWorking || event.key !== 'Enter' || event.shiftKey) return
+              handleKeyDown(event)
+              if (event.defaultPrevented) event.stopPropagation()
+            }}
+          >
             <ComposerLexicalInput
               ref={textareaRef}
               value={voiceDisplayValue}
@@ -4759,16 +4790,18 @@ export function ComposerV2({
             />
             <button
               className={`composer-send-round ${sending ? 'is-sending' : ''} ${primaryAction === 'stop' ? 'is-stopping' : ''}`}
-              title={resolveComposerPrimaryActionTitle(
-                primaryAction,
-                isWorking,
-                voiceInputActive,
-                needsTeamSelection,
-              )}
-              onClick={() => void handlePrimaryAction()}
-              disabled={
-                primaryAction === 'stop' ? session?.id == null : voiceInputActive || !canSubmit
+              title={
+                steerByDefault
+                  ? translate('composerV2.steer')
+                  : resolveComposerPrimaryActionTitle(
+                      primaryAction,
+                      isWorking,
+                      voiceInputActive,
+                      needsTeamSelection,
+                    )
               }
+              onClick={() => void handlePrimaryAction()}
+              disabled={primaryAction === 'stop' ? session?.id == null : sendDisabled}
             >
               {sending ? (
                 <Icons.Spinner size={14} />
@@ -5002,16 +5035,16 @@ export function ComposerV2({
             <button
               className="btn primary sm composer-send-btn"
               onClick={() => void handleSend()}
-              disabled={voiceInputActive || !canSubmit}
+              disabled={sendDisabled}
             >
               {sending ? (
                 <Icons.Spinner size={12} />
-              ) : isBusy ? (
+              ) : isBusy && !steerByDefault ? (
                 <Icons.Clock size={12} />
               ) : (
                 <Icons.Send size={12} />
               )}
-              {isBusy ? translate('composerV2.t89') : translate('composerV2.t90')}
+              {isBusy && !steerByDefault ? translate('composerV2.t89') : translate('composerV2.t90')}
             </button>
           </div>
         </div>

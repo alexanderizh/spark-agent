@@ -218,11 +218,19 @@ export class CodexAppServerExecutor
     }
   }
 
+  get steerableTurnId(): string | null {
+    return !this.cancelRequested &&
+      this.activeClient?.hasExited === false &&
+      this.activeThreadId != null &&
+      this.activeServerTurnId != null
+      ? this.activeSparkTurnId
+      : null
+  }
+
   /**
    * 能力：turn 中追加输入（`turn/steer`，P2-2 载具级能力）。
    * 仅在 turn 进行中可用；expectedTurnId 取 turn/start 返回的服务端 turnId，
    * 与协议的前置条件校验对齐（turn 已结束/被中断时请求会被上游拒绝）。
-   * 会话层消费（排队语义 vs 注入运行中 turn）属跨引擎产品决策，当前未接线。
    */
   async steer(input: string): Promise<void> {
     const client = this.activeClient
@@ -450,6 +458,7 @@ export class CodexAppServerExecutor
     let processFailure: Error | null = null
     const turnSettled = new Promise<void>((resolve) => {
       this.turnResolver = (outcome) => {
+        this.activeServerTurnId = null
         turnOutcome = outcome
         resolve()
       }

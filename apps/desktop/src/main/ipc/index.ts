@@ -5825,6 +5825,11 @@ export function registerAllIpcHandlers(): void {
     return getSessionService().resumeQueue(req)
   })
 
+  typedIpcHandle('session:steer-target', async ({ sessionId }) =>
+    getSessionService().steering.current(sessionId),
+  )
+  typedIpcHandle('session:steer', async (req) => getSessionService().steering.send(req))
+
   typedIpcHandle('session:cancel', async (req) => {
     log.info(`session:cancel requested, sessionId=${req.sessionId}`)
     return getSessionService().cancelTurn(req.sessionId)
